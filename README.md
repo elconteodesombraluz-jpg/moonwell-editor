@@ -1,3 +1,25 @@
+# Moonwell Editor · Mekanical Edition
+
+This unofficial fork adds **interactive tech trees, custom race folders, lobby artwork export and reading controls** to Moonwell Editor 0.3.1 for Warcraft III. Its Windows 7 SP1 x64 launcher starts a separate Classic graphics profile.
+
+**[Build and use Mekanical Edition](legacy/README.md)** · [Source code](legacy/) · [Original project](https://github.com/wc3-dev/moonwell-editor)
+
+The English edition lives in `legacy/` and builds against the original 0.3.1 release. The upstream folders below track a newer revision. Their standard build does not include these additions. The combined English build is experimental. Use copies of your maps.
+
+| Feature | How to use it |
+| --- | --- |
+| Tech Tree | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
+| Objects | Group units and buildings by editor suffix, even across the default Warcraft III races. |
+| F7 | Choose lobby artwork and keep a separate playable copy updated when you save a JASS map. |
+| F8 | Review recent editor warnings. |
+| F9 | Adjust readability and hold Alt to magnify text. |
+
+Original editor by mdlsvensson. Modifications by Mekanical with assistance from ChatGPT.
+
+---
+
+## Upstream README
+
 # Moonwell Editor
 
 An editor for Warcraft III maps, for Windows. Get it from the [releases](https://github.com/wc3-dev/moonwell-editor/releases).

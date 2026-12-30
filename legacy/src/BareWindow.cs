@@ -1,0 +1,1 @@
+namespace MoonwellEditor.App; internal class BareWindow : Form { public void SetBorder(Color color) { } }
