@@ -21,12 +21,15 @@ for name,digest in [(asset,'ef4dcbecb3582e9793d095306e584e0cf46db5d9feb88de82c2d
         raise SystemExit('Expected the original Windows x64 release of Moonwell Editor 0.3.1')
 app.mkdir(parents=True)
 for path in stock.iterdir():
-    if path.suffix.lower() in ('.dll','.txt','.exe') and path.name!='MoonwellEditor.dll':
+    if path.suffix.lower() in ('.dll','.txt','.exe') and path.name not in ('MoonwellEditor.dll','Smoke.dll','bench.dll'):
         shutil.copy(path,app)
 shutil.copytree(stock/'wwwroot',app/'wwwroot')
 shutil.copytree(args.runtime,app/'runtime')
 for name in ['Microsoft.Web.WebView2.'+x+'.dll' for x in ('WinForms','Wpf','Core')]+['WebView2Loader.dll','WebView2-LICENSE.txt','WebView2-NOTICE.txt']:
     shutil.copy(args.sdk/name,app)
+native = app/'runtimes/win-x64/native'
+native.mkdir(parents=True)
+shutil.copy(app/'WebView2Loader.dll',native)
 deps='MoonwellEditor.deps.json'
 (app/deps).write_text((stock/deps).read_text(encoding='utf-8').replace('1.0.4314.35','1.0.1518.46'),encoding='utf-8')
 shutil.copy(here/'runtimeconfig.json',app/'MoonwellEditor.runtimeconfig.json')
