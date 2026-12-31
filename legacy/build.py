@@ -1,10 +1,10 @@
-"""Rebuild the Moonwell 0.4.1 Win7 host and English extensions."""
+"""Rebuild the Moonwell 0.4.2 Win7 host and English extensions."""
 from pathlib import Path
 import argparse, subprocess, shutil
 parser = argparse.ArgumentParser()
 parser.add_argument("csc", type=Path, help="Roslyn 4.14 csc.dll")
 parser.add_argument("--dotnet", default=shutil.which("dotnet") or "dotnet")
-parser.add_argument("stock", type=Path, help="Clean MoonwellEditor 0.4.1 x64 directory")
+parser.add_argument("stock", type=Path, help="Clean MoonwellEditor 0.4.2 x64 directory")
 parser.add_argument("runtime", type=Path, help="Extracted Windows Desktop Runtime x64")
 parser.add_argument("sdk", type=Path, help="Directory with WebView2 1.0.1518.46 DLLs and notices")
 parser.add_argument("destination", type=Path, help="New directory")
@@ -15,10 +15,10 @@ app = args.destination.resolve()
 stock = args.stock.resolve()
 if app.exists() or stock in app.parents or args.runtime.resolve() in app.parents or here in app.parents:
     raise SystemExit("Use a new folder outside the input folders.")
-asset = 'assets/index-EPzwc4SD.js'
-for name,digest in [(asset,'48596abbdbecd515da17a00e1fd1adf9016aae84df71f57e0400dc00f5f08ec4'),('index.html','806d212d0013526732009bfad027ef038e21128c2fc4252438cb3e8b1f5bc816')]:
+asset = 'assets/index-UoxJClKY.js'
+for name,digest in [(asset,'d2de4cda1f5911373dc4488d7e38964cf8bf023432d5fc52c1e21fa1c40eece5'),('index.html','4e003afffe42181b886239c8dc6709de52d410da50e10530c625e3e1f4bf883a')]:
     if hashlib.sha256((stock/'wwwroot'/name).read_bytes()).hexdigest()!=digest:
-        raise SystemExit('Expected the original Windows x64 release of Moonwell Editor 0.4.1')
+        raise SystemExit('Expected the original Windows x64 release of Moonwell Editor 0.4.2')
 app.mkdir(parents=True)
 for path in stock.iterdir():
     if path.suffix.lower() in ('.dll','.txt','.exe') and path.name not in ('MoonwellEditor.dll','Smoke.dll','bench.dll'):

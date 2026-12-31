@@ -1,20 +1,25 @@
 # Moonwell Editor · Mekanical Edition
 
-This unofficial fork adds **interactive tech trees, custom race folders, lobby artwork export and reading controls** to Moonwell Editor 0.4.1 for Warcraft III. Its Windows 7 SP1 x64 launcher starts a separate Classic graphics profile.
+This unofficial fork adds **interactive tech trees, custom race folders, lobby artwork export and reading controls** to Moonwell Editor 0.4.2 for Warcraft III. Its Windows 7 SP1 x64 launcher starts a separate Classic graphics profile.
 
 **[Build and use Mekanical Edition](legacy/README.md)** · [Source code](legacy/) · [Original project](https://github.com/wc3-dev/moonwell-editor)
 
-The English edition lives in `legacy/` and builds against the original 0.4.1 release. The upstream folders track [v0.4.1](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.1). Their standard build does not include these additions. The combined English build is experimental. Use copies of your maps.
+The English edition lives in `legacy/` and builds against the original 0.4.2 release. The upstream folders track [v0.4.2](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.2). Their standard build does not include these additions. The combined English build is experimental. Use copies of your maps.
 
 | Feature | How to use it |
 | --- | --- |
-| Tech Tree v20 | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
+| Tech Tree v21 | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
 | Objects | Group upgrades by suffix and abilities by faction, with separate Heroes and Units folders. |
 | F7 | Choose lobby artwork and keep a separate playable copy updated when you save a JASS map. |
 | F8 | Review recent editor warnings. |
 | F9 | Adjust readability and hold Alt to magnify text. |
 
-### What's new in Tech Tree v20
+### What's new in Tech Tree v21
+
+The editor and PNG export center the tree on its occupied columns. Empty space between buildings and saved positions are preserved. Prerequisite arrows can run alongside vertical upgrades to avoid extra bends.
+
+The launcher starts in Classic on first use. To test the 0.4.2 shadow fix, open Terrain and use **View** (the eye icon above the map) → **Graphics** → **Definitive Edition** or **Reforged**. Reforged can be slow on older hardware.
+
 
 Insert empty rows and columns to make room for arrows. The tree now follows worker build lists to recover buildings without suffixes, groups summons by hero and spell level, and lets you link units to other trees. Export the entire tree as a PNG, including off-screen branches. Follow a sequence of transformations in one row and select the numbered research steps for details. Undo and redo keep your place in the tree. Checklist decisions are saved locally for each map.
 

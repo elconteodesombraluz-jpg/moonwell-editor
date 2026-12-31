@@ -1,8 +1,8 @@
-# Moonwell Editor 0.4.1 · Mekanical Edition
+# Moonwell Editor 0.4.2 · Mekanical Edition
 
 An unofficial English build for Warcraft III mapmakers. It combines Classic rendering on Windows 7 SP1 x64 with custom race folders, an interactive tech tree, lobby artwork export and reading controls. Based on [Moonwell Editor](https://github.com/wc3-dev/moonwell-editor) by mdlsvensson. Mekanical designed and tested the original modifications with assistance from ChatGPT.
 
-This directory contains the source and build tools. The desktop host and web hooks target the **0.4.1 Windows x64 release**. Building the upstream projects alone will skip these extensions.
+This directory contains the source and build tools. The desktop host and web hooks target the **0.4.2 Windows x64 release**. Building the upstream projects alone will skip these extensions.
 
 ## Using the editor
 
@@ -27,7 +27,12 @@ In Upgrades, **Editor suffix** uses the custom suffix first, then user and race 
 
 Drag a building by its large icon or title to another row. Connections follow it. Hold the pointer near an edge to scroll. Press Escape to cancel. Drop a unit with no producer on a building to add a visual link. Drag it back to the bottom to remove the link. **Reflow** recalculates positions while preserving hidden arrows, associations and exclusions. **Auto layout** resets the custom layout.
 
-### Tech Tree v20
+### Tech Tree v21
+
+The editor and PNG export center the tree on its occupied columns. Empty space between buildings and saved positions are preserved. Prerequisite arrows can run alongside vertical upgrades to avoid extra bends.
+
+The launcher starts in Classic on first use. To test the 0.4.2 shadow fix, open Terrain and use **View** (the eye icon above the map) → **Graphics** → **Definitive Edition** or **Reforged**. Reforged can be slow on older hardware.
+
 
 - Right-click a building to insert an empty row above or below it. Drag a building onto the row. Right-click a vacant row to remove it. Visual rows leave technology tiers intact.
 - The tree follows worker build lists and building upgrades to find structures without an editor suffix. This fills in missing branches such as the Acolyte’s buildings.
@@ -59,7 +64,7 @@ The exporter changes the lobby image and inserts a JASS call in the copy to rest
 
 Use Python 3.10+ and the .NET 10 SDK. Prepare these inputs in separate folders outside the output directory.
 
-1. Extract the official [Moonwell Editor 0.4.1 Windows x64 release](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.1). Use the clean folder containing MoonwellEditor.exe and wwwroot. The build verifies the original HTML and JavaScript hashes.
+1. Extract the official [Moonwell Editor 0.4.2 Windows x64 release](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.2). Use the clean folder containing MoonwellEditor.exe and wwwroot. The build verifies the original HTML and JavaScript hashes.
 2. Extract the Windows x64 .NET Desktop Runtime ZIP into a folder containing dotnet.exe, host and shared. The reference build used 10.0.16.
 3. Extract [Microsoft.Web.WebView2 1.0.1518.46](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.1518.46). Collect the managed Microsoft.Web.WebView2.Core, WinForms and Wpf DLLs from lib/net45 and the x64 WebView2Loader.dll from runtimes/win-x64/native. Put those four files together with the package license and notice renamed WebView2-LICENSE.txt and WebView2-NOTICE.txt.
 4. From this directory run the following PowerShell commands, adjusting the input paths. Choose a new output directory.
@@ -86,7 +91,7 @@ python tests/transformations.py
 
 The legacy browser and operating system are unsupported. Use trusted local files. Back up working maps. No Warcraft III data, personal maps, profiles or Microsoft runtimes are included in this source directory.
 
-For an optional lobby smoke test use the 0.4.1 core sources from revision eefdf8fd362740f39bf6de00e2d6691cb70af943.
+For an optional lobby smoke test use the 0.4.2 core sources from revision 20bed1fca6fffec11e420d52493aeddd1afb8bdd.
 
 ```powershell
 dotnet run --project tests/Smoke.csproj -p:CoreRoot=C:\Build\core -- C:\Build\core

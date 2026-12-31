@@ -1,4 +1,4 @@
-// Moonwell 0.4.1 · virtual folders and technology poster
+// Moonwell 0.4.2 · virtual folders and technology poster
 const MWTech=(()=>{
  const pref=(key,defaultValue)=>{try{return localStorage.getItem('mw.tech.'+key)??defaultValue}catch{return defaultValue}};
  const save=(key,value)=>{try{localStorage.setItem('mw.tech.'+key,value)}catch{}};
@@ -1192,7 +1192,7 @@ const MWTech=(()=>{
    if(axis)for(const id of Object.keys(columns)){
     if(tiers.has(id))delete columns[id];else columns[id]+=radius-origin
    }
-   const width=cols*step+gap;board.style.width=width+'px';
+
    const mid=Math.floor(cols/2);
    function hint(id){
     const from=pairs.find(p=>p[0]===id)?.[1];
@@ -1204,7 +1204,7 @@ const MWTech=(()=>{
    }
    for(const k of ordered){
     const items=groups7.get(k),row=el('div','mwRow');row.dataset.row=k;
-    row.style.gridTemplateColumns='repeat('+cols+','+(step-gap)+'px)';row.style.columnGap=gap+'px';
+    row.style.columnGap=gap+'px';
     if(!items.length){
      row.title='Drop a building here · Right-click to remove this row';
      row.oncontextmenu=e=>{
@@ -1230,7 +1230,7 @@ const MWTech=(()=>{
      available.sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||(host?b-a:a-b));
      const slot=available.shift(),n=card(x);
      if(tiers.has(id)){n.classList.add('mwAxis');n.querySelector('.mwMain').title+=' · Fixed center column'}slots.set(id,slot);
-     n.style.gridColumn=String(slot+1);n.style.gridRow='1';row.append(n)
+     n.style.gridRow='1';row.append(n)
     }
     grid.append(row)
    }
@@ -1303,8 +1303,15 @@ const MWTech=(()=>{
      }
      if(!improved)break
     }
-    for(const [id,col] of slots)nodes.get(id).style.gridColumn=String(col+1)
    }
+   // Keep saved coordinates relative to the town hall. Trim only the outer
+   // unused tracks, after routing preferences and manual moves have settled.
+   const firstCol=slots.size?Math.min(...slots.values()):0;
+   const span=slots.size?Math.max(...slots.values())-firstCol+1:1;
+   const width=span*step+gap;
+   board.style.width=width+'px';
+   for(const row of bands)row.style.gridTemplateColumns='repeat('+span+','+(step-gap)+'px)';
+   for(const [id,col] of slots)nodes.get(id).style.gridColumn=String(col-firstCol+1);
    // Use a signed offset so dragging at the left edge can insert a column.
    function place(id,row,delta,whole){
     if(tiers.has(id))return;
@@ -1705,14 +1712,15 @@ const MWTech=(()=>{
      // A free endpoint column can carry the full vertical run.
      if(!e.unit&&e.start!==e.finish&&e.c!==e.d){
       const between=bands.slice(Math.min(e.i,e.j)+1,Math.max(e.i,e.j));
-      const free=c=>!routes.some(t=>{
+      const clear=c=>!routes.some(t=>{
        const a=levelOf.get(t.from),b=levelOf.get(t.to);
        return a===b&&a>Math.min(e.i,e.j)&&a<Math.max(e.i,e.j)&&(slots.get(t.from)-c)*(slots.get(t.to)-c)<0
-      })&&between.every(row=>![...row.children].some(n=>slots.get(n.dataset.id)===c))
-       &&!routes.some(t=>t!==e&&slots.get(t.from)===c&&slots.get(t.to)===c&&
+      })&&between.every(row=>![...row.children].some(n=>slots.get(n.dataset.id)===c));
+      const free=c=>clear(c)&&!routes.some(t=>t!==e&&slots.get(t.from)===c&&slots.get(t.to)===c&&
         Math.max(Math.min(levelOf.get(t.from),levelOf.get(t.to)),Math.min(e.i,e.j))<Math.min(Math.max(levelOf.get(t.from),levelOf.get(t.to)),Math.max(e.i,e.j)));
       if(free(e.d))e.finish=e.start;
-      else if(free(e.c))e.start=e.finish
+      else if(free(e.c))e.start=e.finish;
+      else {e.clearSource=clear(e.c);e.clearTarget=clear(e.d)}
      }
      if(e.start!==e.finish||e.unit){
       e.channel=e.c+e.side*.5;
@@ -1768,6 +1776,16 @@ const MWTech=(()=>{
    for(const e of routes){
     if(e.direct)continue;
     e.exit=port(e,e.from+'/out');e.entry=port(e,e.to+'/in');
+    // A centered evolution leaves a parallel lane for a prerequisite
+    // starting at a separate port on the same building (or ending there).
+    if(!e.unit&&!e.straight&&e.start!==e.finish&&e.c!==e.d){
+     const dir=Math.sign(e.d-e.c);
+     if(e.clearSource&&e.exit*dir>=10&&routes.some(t=>t.straight&&t.from===e.from&&t.down===e.down)){
+      e.start=e.finish;e.parallel=true
+     }else if(e.clearTarget&&-e.entry*dir>=10&&routes.some(t=>t.straight&&t.to===e.to&&t.down===e.down)){
+      e.finish=e.start;e.parallel=true
+     }
+    }
     const count=shafts.get(e.channel)?.length||1;
     e.shift=((e.rail||0)-(count-1)/2)*Math.min(15,(gap-12)/count);
     const x=e.c*step+e.exit,y=e.d*step+e.entry;
@@ -1775,7 +1793,7 @@ const MWTech=(()=>{
     if(e.straight){e.last=0;continue}
     const split=e.start!==e.finish&&!e.unit;
     if(split)segment(e,'first',e.start,x,rail,e.down,!e.down);
-    segment(e,'last',e.finish,e.channel==null?x:rail,y,e.down,e.below||(!e.down&&e.i!==e.j))
+    segment(e,'last',e.finish,e.channel==null||e.parallel?x:rail,y,e.down,e.below||(!e.down&&e.i!==e.j))
    }
    // Number of intersections if a is placed above b. Count both the
    // downward legs of a through b and the upward legs of b through a.
