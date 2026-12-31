@@ -24,19 +24,19 @@ nav{display:flex;gap:10px;justify-content:space-between;margin-top:18px}
 </style>
 <dialog aria-labelledby="titre"><h2 id="titre">Reading options</h2>
 <label>Text<select id="text"><option value="12">Original</option><option value="13">+ 8 %</option><option value="14">+ 17 %</option><option value="15">+ 25 %</option><option value="16">+ 33 %</option></select></label>
-<label>Interface zoom<select id="zoom"><option value="0">Moonwell</option>${[100,110,120,125,130,140,150,160].map(n=>'<option value="'+n+'">'+n+' %</option>').join('')}</select></label>
+<label>Interface zoom<select id="zoom"><option value="0">Default</option>${[110,120,125,130,140,150,160].map(n=>'<option value="'+n+'">'+n+' %</option>').join('')}</select></label>
 <label><input id="contrast" type="checkbox">High contrast</label>
 <label><input id="wide" type="checkbox">Wider object list</label>
 <label><input id="mark" type="checkbox">Highlight hovered rows</label>
-<p>Hold Alt over a row or object to magnify it. Press F9 to reopen this panel. Choose Moonwell to follow the editor zoom.</p>
+<p>Hold Alt over a row or object to magnify it. Press F9 to reopen this panel. Choose Default to follow the editor zoom.</p>
 <p id="alert" role="status" hidden></p>
 <nav><button id="reset">Restore defaults</button><button id="close">Done</button></nav>
 </dialog><div id="lens" hidden></div>`;
 const $=id=>ui.getElementById(id),dialog=ui.querySelector('dialog'),lens=$('lens');
 function apply(){
  const n=[12,13,14,15,16].includes(st.text)?st.text:14;
- const zoom=[100,110,120,125,130,140,150,160].includes(st.zoom)?st.zoom:0;
- for(const k in st){if(typeof st[k]==='boolean')$(k).checked=st[k];else $(k).value=st[k]}
+ const zoom=[110,120,125,130,140,150,160].includes(st.zoom)?st.zoom:0;
+ st.zoom=zoom;for(const k in st){if(typeof st[k]==='boolean')$(k).checked=st[k];else $(k).value=st[k]}
  style.textContent=`
  ${n>12?`body{font-size:${n}px;line-height:${Math.max(n+2,16)}px}
  body #app{--text-mono-fontSize:${n-0.5}px;--text-small-fontSize:${n-1}px;--text-title-fontSize:${n+1}px;--text-mono-lineHeight:${n+2}px;--text-title-lineHeight:${n+4}px}

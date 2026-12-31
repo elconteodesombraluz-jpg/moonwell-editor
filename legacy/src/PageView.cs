@@ -122,7 +122,7 @@ internal sealed class PageView : Control
         try
         {
             Report.Log("Default WebView2, on-demand shaders, Moonwell DDS decoding");
-            environment = await CoreWebView2Environment.CreateAsync(userDataFolder: _source.BrowserData);
+            environment = await CoreWebView2Environment.CreateAsync(userDataFolder: _source.BrowserData, options: new CoreWebView2EnvironmentOptions("--disable-domain-blocking-for-3d-apis"));
         }
         catch (Exception) when (begun != _begun)
         {

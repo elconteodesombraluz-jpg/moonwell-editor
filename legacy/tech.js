@@ -1,4 +1,4 @@
-// Moonwell 0.4.0 · virtual folders and technology poster
+// Moonwell 0.4.1 · virtual folders and technology poster
 const MWTech=(()=>{
  const pref=(key,defaultValue)=>{try{return localStorage.getItem('mw.tech.'+key)??defaultValue}catch{return defaultValue}};
  const save=(key,value)=>{try{localStorage.setItem('mw.tech.'+key,value)}catch{}};
@@ -19,15 +19,128 @@ const MWTech=(()=>{
   if(rest.length)all.push({name:misc,k:'',items:rest});
   return all
  }
- function rows(entries,kind){
-  if(kind!=='unit'||!G(mode)||!entries)return entries;
-  return groups(entries).flatMap(g=>g.items.sort((a,b)=>sort(a.name,b.name)).map(x=>({...x,mwFolder:g.name,mwKey:'mw:suffix:'+encodeURIComponent(g.k)})))
+ const modes={unit:mode,upgrade:H(pref('groupUpgrades','0')==='1'),ability:H(pref('groupAbilities','0')==='1')};
+ const filterTree=H(''),indexState=H(null);
+ let context,job;
+ function indexFor(key,trees){
+  if(job?.key===key)return;
+  const task=job={key},pending=trees.flatMap(g=>g.items.map(x=>({g,x})));
+  const requests=new Map(),heroSkills=new Set(),byId=new Map(),research=new Map(),aliases=new Map();
+  for(const g of trees){
+   for(const name of [g.k,g.name,...(g.phases||[]).flatMap(p=>[p.group.k,p.group.name]),...g.items.map(label)]){
+    if(!name)continue;
+    const k=norm(name);
+    if(!aliases.has(k))aliases.set(k,new Map());
+    aliases.get(k).set(g.k,{name:g.name,units:[]})
+   }
+  }
+  const homes=new Map(trees.flatMap(g=>g.items.map(u=>[u.id,g.k])));
+  const seen=new Map(trees.map(g=>[g,new Set(g.items.map(x=>x.id))]));
+  const ctx=context;
+  let total=pending.length;
+  let failed=0,done=0;
+  R(filterTree,'');
+  const report=ready=>R(indexState,{key,trees,homes,heroSkills,byId,research,aliases,ready,failed,done,total});
+  report(false);
+  async function worker(){
+   while(task===job&&pending.length){
+    const {g,x}=pending.pop();
+    try{
+     if(!requests.has(x.id))requests.set(x.id,PY.object({kind:'unit',id:x.id}).then(obj=>Yj(obj)));
+     const obj=await requests.get(x.id);
+     if(job!==task)return;
+     // Include units trained or sold by this tree even if their suffix differs.
+     if(g.items.some(u=>u.id===x.id))for(const f of obj.fields){
+      if(f.id!=='utra'&&f.id!=='useu')continue;
+      for(const id of f.value.split(',').map(s=>s.trim())){
+       if(!id||seen.get(g).has(id))continue;
+       const member=ctx.find(id);
+       if(member){seen.get(g).add(id);pending.push({g,x:member});total++}
+      }
+     }
+     for(const f of obj.fields){
+      const index=['uabi','uhab'].includes(f.id)?byId:['ures','upgr','ureq'].includes(f.id)?research:null;
+      if(!index)continue;
+      for(const id of String(f.value||'').split(',').map(s=>s.trim())){
+       if(!id||id==='_'||id==='-')continue;
+       if(f.id==="uhab")heroSkills.add(id);
+       if(!index.has(id))index.set(id,new Map());
+       const sites=index.get(id);
+       if(!sites.has(g.k))sites.set(g.k,{name:g.name,units:[]});
+       const users=sites.get(g.k).units;
+       if(!users.includes(x))users.push(x)
+      }
+     }
+    }catch{failed++}
+    if(++done%20===0&&task===job){report(false);await new Promise(r=>setTimeout(r,0))}
+   }
+  }
+  Promise.all([worker(),worker(),worker()]).then(()=>{if(task===job)report(true)})
  }
- function keys(x){return [x.mwKey,x.mwKey+'/'+x.path.at(-1)]}
+ function classified(entries,state,which,upgrade){
+  const result=[];
+  for(const x of entries){
+   if(!upgrade&&x.path?.some(part=>/^items?$/i.test(part.trim()))&&!which){
+    result.push({...x,mwFolder:'Items',mwFlat:true,mwKey:'mw:ability:items',mwRank:1,mwHint:[x.name,x.suffix,x.id,'Items'].filter(Boolean).join(' ')});
+    continue
+   }
+   const suffix=label(x)||x.name?.match(/\(([^()]+)\)\s*$/)?.[1].trim()||'';
+   const direct=(upgrade?state?.research:state?.byId)?.get(x.id);
+   const canonical=s=>norm(s).replace(/[ _-]/g,'');
+   const races=['Human','Orc','Undead','Night Elf','Naga','Troll','Dwarf','High Elf','Dark Elf','Goblin','Demon'];
+   const race=races.find(r=>x.path?.some(p=>canonical(p)===canonical(r)));
+   const tree=name=>state?.aliases.get(norm(name));
+   const one=sites=>sites?.size===1?[...sites][0]:null;
+   const explicit=races.find(r=>canonical(r)===canonical(suffix));
+   const bySuffix=one(tree(suffix))||(explicit&&(one(tree(explicit))||[norm(explicit),{name:explicit}]));
+   const owners=new Map();
+   for(const [k,m] of direct||[]){
+    const own=m.units.filter(u=>state.homes.get(u.id)===k);
+    if(own.length)owners.set(k,{name:m.name,units:own})
+   }
+   const primary=owners.size?owners:direct;
+   const named=new Map([...primary||[]].filter(([k,m])=>suffix&&m.units.some(u=>norm(u.name||'')===norm(suffix))));
+   const byRace=race&&(one(tree(race))||[norm(race),{name:race}]);
+   let chosen,reason;
+   if(upgrade&&suffix){chosen=[norm(suffix),{name:suffix}];reason='Editor suffix'}
+   else if(bySuffix){chosen=bySuffix;reason='Faction from suffix'}
+   else if(one(named)){chosen=one(named);reason='Unit named in suffix'}
+   else if(race==='Naga'&&upgrade){chosen=byRace;reason='Warcraft III race'}
+   else if(one(primary)){chosen=one(primary);reason='Users’ tech tree'}
+   else if(/^neutral (hostile|passive)( \d+)?$/i.test(suffix)){
+    const category=suffix.replace(/ \d+$/,'');chosen=[norm(category),{name:category}];reason='Editor suffix'
+   }
+   else if(byRace&&(!primary?.size||primary.has(byRace[0])||!x.baseId)){chosen=byRace;reason='Warcraft III race'}
+   else if(!direct?.size&&suffix){chosen=['suffix:'+norm(suffix),{name:'Suffix · '+suffix}];reason='Editor suffix'}
+   const links=new Map(direct);
+   if(chosen&&!links.has(chosen[0]))links.set(chosen[0],chosen[1]);
+   if(which&&!links.has(which))continue;
+   if(which)chosen=[which,links.get(which)];
+   const shared=!chosen&&links.size>1;
+   const folder=chosen?.[1].name||(shared?'Shared':upgrade?'No suffix or links':'No matching tree');
+   const key=chosen?'tree:'+chosen[0]:shared?'shared':'none';
+   const hint=[...direct?.values()||[]].map(m=>m.name+' · '+m.units.map(u=>u.name+' ['+u.id+']').sort(sort).join(', ')).join('\n');
+   const hero=!upgrade&&(x.path?.some(p=>/^hero(es)?$/i.test(p.trim()))||state?.heroSkills?.has(x.id));
+   result.push({...x,mwFlat:upgrade,mwType:upgrade?null:hero?'Heroes':'Units',mwFolder:folder,mwKey:'mw:'+(upgrade?'upgrade':'ability')+':'+encodeURIComponent(key),
+    mwHint:[x.name,x.suffix,x.id].filter(Boolean).join(' ')+'\n'+(reason||(shared?'Multiple trees':'No links found'))+'\n'+hint,
+    mwRank:shared?1:!chosen?3:chosen[0].startsWith('suffix:')?2:0})
+
+  }
+  return result.sort((a,b)=>a.mwRank-b.mwRank||sort(a.mwFolder,b.mwFolder)||sort(a.name,b.name)||sort(a.id,b.id))
+ }
+ function rows(entries,kind){
+  if(!Object.hasOwn(modes,kind)||!G(modes[kind])||!entries)return entries;
+  if(kind==='ability'||kind==='upgrade'){
+   const state=G(indexState),upgrade=kind==='upgrade';
+   return classified(entries,state?.ready&&state.key===context.key()?state:null,upgrade?'':G(filterTree),upgrade)
+  }
+  return groups(entries).flatMap(g=>g.items.sort((a,b)=>sort(a.name,b.name)||sort(a.id,b.id)).map(x=>({...x,mwFolder:g.name,mwFlat:kind==='upgrade',mwKey:'mw:suffix:'+kind+':'+encodeURIComponent(g.k)})))
+ }
+ function keys(x){return x.mwFlat?[x.mwKey]:[x.mwKey,x.mwKey+'/'+(x.mwType||x.path.at(-1))]}
  function lines(list,term,opened){
   let result=[],folders=new Map;
   for(let x of list){
-   if(term&&!vl(x,term)&&!norm(x.mwFolder).includes(term))continue;
+   if(term&&!vl(x,term)&&!norm(x.mwType||"").includes(term)&&!norm(x.mwFolder).includes(term)&&!norm(x.mwHint||"").includes(term))continue;
    if(!folders.has(x.mwKey))folders.set(x.mwKey,[]);
    folders.get(x.mwKey).push(x)
   }
@@ -37,8 +150,12 @@ const MWTech=(()=>{
   }
   for(let [key,items] of folders){
    if(!folder(key,items[0].mwFolder,items.length,0))continue;
+   if(items[0].mwFlat){
+    for(const entry of items)result.push({type:'entry',key:'e:'+entry.id,entry,depth:1});
+    continue
+   }
    let types=new Map;
-   for(let x of items){let type=x.path.at(-1);if(!types.has(type))types.set(type,[]);types.get(type).push(x)}
+   for(let x of items){let type=x.mwType||x.path.at(-1);if(!types.has(type))types.set(type,[]);types.get(type).push(x)}
    for(let [type,section] of types){
     if(folder(key+'/'+type,type,section.length,1))
      for(let entry of section)result.push({type:'entry',key:'e:'+entry.id,entry,depth:2})
@@ -53,10 +170,38 @@ const MWTech=(()=>{
   let b=el('button',cls,title);b.type='button';b.onclick=fn;return b
  }
  function switcher(container,props){
-  const button=btn('',()=>{let on=!G(mode);R(mode,on);save('groups',on?'1':'0')},'mwToggle');
-  button.title='Switch between Warcraft III folders and editor suffixes';
-  container.prepend(button);
-  t(()=>{button.hidden=props.kind!=='unit';button.textContent=G(mode)?'Group by · Editor suffix ▾':'Group by · Warcraft III ▾';button.setAttribute('aria-pressed',String(G(mode)))})
+  const button=btn('',()=>{
+   const k=props.kind,on=!G(modes[k]);
+   R(modes[k],on);save(k==='unit'?'groups':k==='upgrade'?'groupUpgrades':'groupAbilities',on?'1':'0')
+  },'mwToggle');
+  const pick=el('select','mwTreePick'),note=el('div','mwIndexNote');
+  pick.setAttribute('aria-label','Filter abilities by tech tree');
+  pick.onchange=()=>R(filterTree,pick.value);
+  container.prepend(button,pick,note);
+  t(()=>{
+   const k=props.kind,enabled=Object.hasOwn(modes,k)&&G(modes[k]),abilities=k==='ability';
+   button.hidden=!Object.hasOwn(modes,k);
+   button.textContent='Group by · '+(enabled?(abilities?'Tech Tree':'Editor suffix'):'Warcraft III')+' ▾';
+   button.title=abilities?'Group by the tech trees of units using this ability':'Group by editor suffix';
+   button.setAttribute('aria-pressed',String(enabled));
+   if(!enabled||(!abilities&&k!=='upgrade')){pick.hidden=note.hidden=true;return}
+   const state=G(indexState),key=context.key(),entries=context.units(),problem=context.problem();
+   if(entries&&key!==job?.key){
+    const trees=context.grouped(entries).filter(g=>g.k);
+    Ze(()=>indexFor(key,trees))
+   }
+   const ready=state?.key===key&&state.ready;
+   pick.hidden=!ready||!abilities;note.hidden=false;
+   if(!ready){note.textContent=problem||('Reading links… '+(state?.key===key?state.done+' / '+state.total:''));return}
+   const which=G(filterTree);
+   if(pick._state!==state){
+    pick.replaceChildren(new Option('All trees',''));
+    for(const g of state.trees)pick.add(new Option(g.name,g.k));
+    pick._state=state
+   }
+   pick.value=which;
+   note.textContent=state.failed?'Incomplete results · '+state.failed+' unavailable objects':!abilities?'Grouped by suffix, users and race.':which?'Shared abilities included':'Hover over an ability to see who uses it.';
+  })
  }
  const createHost=N('<div style="display:contents"></div>');
  function mount(anchor,node){const host=createHost();host.append(node);A(anchor,host)}
@@ -158,7 +303,7 @@ const MWTech=(()=>{
    const possible=raw.filter(x=>x.k&&x.k!==key&&!busy.has(x.k));
    let steps=(own?.steps||[]).map(s=>({...s}));
    const dlg=el('dialog','mwEditor');
-   dlg.innerHTML='<form><h2>Organize race</h2><label>Display name in Tech Tree<input maxlength="60" required></label><p class="mwBase"></p><div class="mwSteps"></div><div class="mwAdd"></div><p>Each branch can require a technology. Apply previews your changes. Choose Save view to keep them. Editor suffixes stay unchanged.</p><div role="alert"></div><footer></footer></form>';
+   dlg.innerHTML='<form><h2>Organize race</h2><label>Display name in Tech Tree<input maxlength="60" required></label><p class="mwBase"></p><div class="mwSteps"></div><div class="mwAdd"></div><p>Choose the research that unlocks each branch. Arrows follow unit abilities. If a form immediately changes again because its research is already required, the tree shows the final form. Apply previews your changes. Select Save view to keep them. Object suffixes stay unchanged.</p><div role="alert"></div><footer></footer></form>';
    const $=q=>dlg.querySelector(q),name=$('input'),panel=$('.mwSteps'),actions=$('.mwAdd'),error=$('[role=alert]');
    name.value=own?.name||base.name;
    $('.mwBase').textContent='Base group · '+base.name+' ('+base.items.length+')';
@@ -240,7 +385,7 @@ const MWTech=(()=>{
       message=redo?'Tech Tree · Edit redone':'Tech Tree · Edit undone'
      }
     }catch{notify('Could not update local history');return}
-    choice=target;search=input.value=focus='';position.clear();notify(message);R(revision,G(revision)+1)
+    view?.rememberPosition?.();choice=target;search=input.value=focus='';notify(message);R(revision,G(revision)+1)
    }
    historyAction=change;
    t(()=>()=>{if(historyAction===change)historyAction=null});
@@ -318,7 +463,7 @@ const MWTech=(()=>{
    let buildings=g.items.filter(x=>building(x)||['utra','ures','uupt','useu'].some(k=>F(x.id)[k]?.length));
       // Follow actual upgrade links. Only a worker or main may pull a hall
    // from another suffix into the poster; never alter the Objects folders.
-   const phases=g.phases||[],branches=new Map,changes=[],research=new Map;
+   const phases=g.phases||[],branches=new Map,rawChanges=[],changes=[],research=new Map,intermediate=new Set;
    phases.forEach((s,i)=>s.group.items.forEach(x=>branches.set(x.id,i)));
    if(phases.length||g.k){
     const ids=[...new Set(phases.map(s=>s.gate).filter(Boolean))];
@@ -341,7 +486,7 @@ const MWTech=(()=>{
      const a=data.get(id);
      for(const to of a?.Cha1||[]){
       if(!byId.has(to)||to===x.id)continue;
-      if(!changes.some(c=>c.from===x.id&&c.to===to))changes.push({from:x.id,to,ability:id,requires:a.areq||[]})
+      if(!rawChanges.some(c=>c.from===x.id&&c.to===to&&c.ability===id))rawChanges.push({from:x.id,to,ability:id,requires:a.areq||[]})
      }
     }
    }
@@ -421,6 +566,48 @@ const MWTech=(()=>{
     for(let from of needs(f))if(known.has(from)&&from!==x.id&&!F(from).uupt?.includes(x.id))edges.push({from,to:x.id,up:false});
     for(let id of [...f.utra||[],...f.useu||[]])attached.add(id)
    }
+   // Collapse a forced second morph only when its research is already
+   // mandatory. Phase order alone does not establish a dependency.
+   const gates=new Set(phases.map(p=>p.gate).filter(Boolean));
+   const pending=new Set([...gates,...rawChanges.flatMap(c=>c.requires)]);
+   for(const id of pending){
+    if(!find(id,'upgrade'))continue;
+    if(!research.has(id))try{research.set(id,await get(id,'upgrade'))}catch{fails++}
+    if(!live())return;
+    for(const req of research.get(id)?.greq||[])if(find(req,'upgrade'))pending.add(req)
+   }
+   function acquired(id){
+    const set=new Set(id?[id]:[]);
+    for(const key of set)for(const req of research.get(key)?.greq||[])set.add(req);
+    return set
+   }
+   const outgoing=new Map;
+   for(const c of rawChanges){
+    const req=c.requires.filter(id=>find(id,'upgrade'));
+    c.gate=req.find(id=>req.every(r=>acquired(id).has(r)))||req.find(id=>gates.has(id))||req[0]||phases[branches.get(c.to)]?.gate;
+    if(!outgoing.has(c.from))outgoing.set(c.from,[]);
+    outgoing.get(c.from).push(c)
+   }
+   const projected=[];
+   for(const c of rawChanges){
+    const have=acquired(c.requires.includes(c.gate)?c.gate:null),path=[c],seen=new Set([c.from,c.to]);
+    let to=c.to;
+    while(!known.has(c.from)&&!known.has(to)&&!attached.has(to)){
+     const options=outgoing.get(to)||[];
+     if(options.length!==1)break;
+     const next=options[0];
+     if(seen.has(next.to)){path.length=1;to=c.to;break}
+     if(known.has(next.to)||!next.requires.length||
+        !next.requires.every(r=>find(r,'upgrade')&&have.has(r)))break;
+     path.push(next);seen.add(next.to);to=next.to
+    }
+    projected.push({...c,to,path})
+   }
+   const endpoints=new Set(projected.map(c=>c.to));
+   for(const c of projected)for(const step of c.path.slice(1))
+    if(!endpoints.has(step.from))intermediate.add(step.from);
+   for(const c of projected)if(!intermediate.has(c.from))changes.push(c);
+   const trace=c=>c.from+c.path.map(s=>' → '+s.to+' ('+[s.ability,...s.requires].join(', ')+')').join('');
    for(const c of changes)if(known.has(c.from)&&known.has(c.to)&&branches.get(c.to)>branches.get(c.from)&&!edges.some(e=>e.from===c.from&&e.to===c.to))edges.push({...c,morph:true});
    // A prerequisite sets a minimum tier. Only an upgrade advances one row.
    const builders=new Map,producers=new Map;
@@ -466,6 +653,30 @@ const MWTech=(()=>{
    const layoutKey='@layout:'+JSON.stringify([g.k,...phases.map(p=>p.group.k)]);
    const layout=records().find(p=>p.k===layoutKey);
    const moves={...layout?.rows},pins={...layout?.units};
+   // A local omission is scoped to the host. A unit can occur on several tiers.
+   const omitted=new Map(layout?.omitted||[]);
+   const token=(host,id)=>JSON.stringify([host,id]);
+   const omittedHere=(host,id)=>omitted.has(token(host,id));
+   function relocate(id,host,dest){
+    if(host===dest||known.has(id))return;
+    if(host){
+     if(pins[id]===host)delete pins[id];
+     omitted.set(token(host,id),dest===false?'hidden':dest?'moved':'parked')
+    }else if(dest===false){
+     let changed=false;
+     for(const [key,v] of omitted)if(JSON.parse(key)[1]===id&&v==='parked'){
+      omitted.set(key,'hidden');changed=true
+     }
+     if(!changed)omitted.set(token('',id),'hidden')
+    }
+    if(dest&&dest!==false){
+     for(const [k,v] of omitted)if(JSON.parse(k)[1]===id&&v==='parked')omitted.set(k,'moved');
+     omitted.delete(token(dest,id));
+     if(!nativeAt(dest,id))pins[id]=dest;
+     else delete pins[id]
+    }else drawerOpen=true;
+    commitLayout()
+   }
    const columns={...layout?.columns},muted=new Set(layout?.muted||[]);
    const arrows=(layout?.arrows||[]).map(({from,to})=>({from,to,custom:true}));
    const signature=e=>JSON.stringify([e.from,e.to,e.custom?'custom':e.source?'pair':e.up?'up':e.morph?'morph':'req']);
@@ -536,8 +747,8 @@ const MWTech=(()=>{
     if(!live())return;
     if(place&&place!==true){if(value)place[id]=value;else delete place[id]}
     const data=records().filter(p=>p.k!==layoutKey);
-    if(place&&(Object.keys(moves).length||Object.keys(pins).length||Object.keys(parked).length||hidden.size||pairs.length||Object.keys(columns).length||arrows.length||muted.size))
-     data.push({k:layoutKey,name:'',steps:[],rows:moves,units:pins,parked,hidden:[...hidden],removed,pairs,columns,origin:mid,arrows:arrows.map(({from,to})=>({from,to})),muted:[...muted]});
+    if(place&&(omitted.size||Object.keys(moves).length||Object.keys(pins).length||Object.keys(parked).length||hidden.size||pairs.length||Object.keys(columns).length||arrows.length||muted.size))
+     data.push({k:layoutKey,name:'',steps:[],rows:moves,units:pins,omitted:[...omitted],parked,hidden:[...hidden],removed,pairs,columns,origin:mid,arrows:arrows.map(({from,to})=>({from,to})),muted:[...muted]});
     position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width]);
     remember(data,g.k,g.k);R(revision,G(revision)+1)
    }
@@ -563,7 +774,7 @@ const MWTech=(()=>{
     for(const from of queue)for(const c of changes){
      if(c.from!==from||seen.has(c.to)||known.has(c.to)||direct.has(c.to))continue;
      seen.add(c.to);queue.push(c.to);attached.add(c.to);
-     const gate=c.requires.find(i=>find(i,'upgrade'))||phases[branches.get(c.to)]?.gate;
+     const gate=c.gate;
      if(gate&&!research.has(gate))try{research.set(gate,await get(gate,'upgrade'))}catch{fails++}
      if(!live())return;
      const tier=Math.max(0,...needs(research.get(gate)||{}).map(i=>tiers.get(i)||tierOf(i)));
@@ -571,8 +782,9 @@ const MWTech=(()=>{
     }
     if(list.length)derived.set(b.id,list)
    }
-   for(const x of g.items)if(!known.has(x.id)&&!attached.has(x.id)&&known.has(pins[x.id])&&!absent(pins[x.id])){
-    manual.set(x.id,pins[x.id]);attached.add(x.id)
+   const nativeAt=(b,id)=>F(b).utra?.includes(id)||F(b).useu?.includes(id)||derived.get(b)?.some(c=>c.to===id||c.from===id);
+   for(const [id,b] of Object.entries(pins))if(!known.has(id)&&known.has(b)&&!absent(b)&&!nativeAt(b,id)){
+    manual.set(id,b);attached.add(id)
    }
 
    root.innerHTML='<div class="mwBanner"><h2></h2><div class="mwLegend"><b>━━▶ Upgrade</b><span>┄┄▶ Requirements</span><span class="mwGold">◆ Research</span></div><div class="mwNote"></div></div><div class="mwBody"><div class="mwScroll" tabindex="0"><div class="mwSize"><div class="mwBoard"></div></div></div><aside class="mwDetails" hidden></aside></div>';
@@ -716,6 +928,7 @@ const MWTech=(()=>{
    async function details(id,kind){
     selected=null;paintRelations();let token=++active,x=lookup(id,kind);focus=kind+':'+id;highlight(id,kind);
     info.hidden=false;info.scrollTop=0;info.replaceChildren(btn('×',()=>{info.hidden=true;focus='';highlight('','');active++},'mwClose'),el('h3','',x.name||id),el('p','',id+' '+(x.suffix||'')));
+    const portrait=picture(x);portrait.classList.add('mwSelectedIcon');info.querySelector('h3').before(portrait);
     if(!find(id,kind)){info.append(el('p','',id.startsWith('TWN')?'Town Hall tier requirement.':'External or unknown reference.'));return}
     info.append(btn('Open in Objects ↗',()=>open(id,kind),'mwOpen'));
     function section(name,ids,kind){
@@ -744,9 +957,16 @@ const MWTech=(()=>{
      }
      if(kind==='upgrade')for(let step of phases)if(step.gate===id)section('Branch · '+step.group.name,step.group.items.map(x=>x.id),'unit');
      if(kind==='upgrade'||kind==='ability'){
-      const morphs=changes.filter(c=>kind==='ability'?c.ability===id:c.requires.includes(id));
+      const morphs=changes.filter(c=>kind==='ability'?c.path.some(s=>s.ability===id):c.gate===id);
       section('Transforms from',morphs.map(c=>c.from),'unit');
       section('Transforms into',morphs.map(c=>c.to),'unit')
+     }
+     const paths=changes.filter(c=>c.path.length>1&&(kind==='unit'?c.path.some(s=>s.from===id||s.to===id):kind==='ability'?c.path.some(s=>s.ability===id):c.gate===id));
+     if(paths.length){
+      const log=el('details','');
+      log.append(el('summary','','Transformation steps'));
+      for(const path of paths)log.append(el('p','',trace(path)));
+      info.append(log)
      }
      if(kind==='unit'||kind==='upgrade')section('Research unlocked',[...research].filter(([key,value])=>needs(value).includes(id)).map(([key])=>key),'upgrade');
      const relations=[['uupt','Upgrades to','unit','Upgrades from'],['ubui','Builds','unit','Built by'],['utra','Trains','unit','Trained by'],['ures','Research','upgrade','Researched at'],['useu','Units sold','unit','Sold by'],['usei','Items sold','item','Sold by'],['upgr','Upgrades used','upgrade','Beneficiaries'],['uabi','Abilities','ability','Used by'],['uhab','Hero abilities','ability','Heroes'],['udep','Equivalents','unit','Equivalents']];
@@ -795,24 +1015,62 @@ const MWTech=(()=>{
      if(!f[field]?.length)continue;
      let list=el('div','mwProducts');
      if(field==='useu')list.append(el('small','','Sale'));
-     for(let id of f[field])list.append(link(id,type));node.append(list)
+     for(let id of f[field])if(type!=='unit'||!omittedHere(x.id,id))list.append(link(id,type));
+     if(list.querySelector('.mwLink'))node.append(list)
     }
     node.dataset.id=x.id;
     node.firstChild.title+=' · Drag to move · Shift + drag to swap columns';
-    const forms=derived.get(x.id)||[];
+    const forms=(derived.get(x.id)||[]).filter(c=>!omittedHere(x.id,c.from)&&!omittedHere(x.id,c.to));
     if(forms.length){
      node.append(el('div','mwSub','Transformations'));
-     for(const gate of new Set(forms.map(c=>c.gate))){
-      const group=forms.filter(c=>c.gate===gate);
-      if(gate){
-       const tech=link(gate,'upgrade');tech.classList.add('mwGate');
-       if(group[0].tier)tech.querySelector('.mwName').textContent+=' · Tier '+roman[group[0].tier];
-       node.append(tech)
+     const renderGate=(c,step='')=>{
+      if(!c.gate)return;
+      const tech=link(c.gate,'upgrade'),name=tech.querySelector('.mwName');
+      tech.classList.add('mwGate');
+      name.textContent=step+name.textContent+(c.tier?' · Tier '+roman[c.tier]:'');
+      node.append(tech)
+     };
+     // Join only unambiguous consecutive steps. Keep branches as independent pairs.
+     const next=new Map,previous=new Set;
+     for(const c of forms){
+      const out=forms.filter(d=>d.from===c.to);
+      if(out.length===1&&forms.filter(d=>d.to===c.to).length===1){
+       next.set(c,out[0]);previous.add(out[0])
       }
+     }
+     const chains=[],used=new Set;
+     for(const first of forms){
+      if(previous.has(first)||!next.has(first))continue;
+      const chain=[];
+      for(let c=first;c&&!used.has(c);c=next.get(c)){chain.push(c);used.add(c)}
+      chains.push(chain)
+     }
+     for(const chain of chains){
+      const pair=el('div','mwPair mwChain');
+      if(chain.length>2)pair.classList.add('mwLong');
+      pair.title=chain.map(trace).join(' · ');
+      pair.append(link(chain[0].from));
+      chain.forEach((c,i)=>{
+       const arrow=el('span','mwStep',chain.length>2?'↓':'→');
+       if(c.gate){
+        arrow.title=lookup(c.gate,'upgrade').name;
+        arrow.append(el('small','',String(i+1)))
+       }
+       pair.append(arrow,link(c.to))
+      });
+      node.append(pair);
+      chain.forEach((c,i)=>renderGate(c,(i+1)+' · '))
+     }
+     const rest=forms.filter(c=>!used.has(c));
+     for(const gate of new Set(rest.map(c=>c.gate))){
+      const group=rest.filter(c=>c.gate===gate);
+      renderGate(group[0]);
       for(const c of group){
        let pair=el('div','mwPair'),a=link(c.from),b=link(c.to);
        pair.title=a.title+' → '+b.title;
-       pair.append(a,el('span','','→'),b);node.append(pair)
+       if(c.path.length>1)pair.title+=' · '+trace(c);
+       pair.append(a,el('span','','→'),b);
+       node.append(pair)
       }
      }
     }
@@ -824,7 +1082,7 @@ const MWTech=(()=>{
     const relatives=paired(x.id).filter(i=>!absent(i));
     if(relatives.length){
      node.append(el('div','mwAssoc','Associated with'));
-     for(const i of relatives)node.append(link(i))
+     for(const i of relatives){const r=link(i);r.classList.add('mwRelative');node.append(r)}
     }
     return node
    }
@@ -845,7 +1103,8 @@ const MWTech=(()=>{
     })
    }
    const ordered=[...groups7.keys()].sort((a,b)=>parseFloat(a)-parseFloat(b)||sort(a,b));
-   const pinned=id=>Number.isInteger(columns[id])&&columns[id]>=0&&columns[id]<5000;
+   const axisForPin=tiers.size>0;
+   const pinned=id=>Number.isInteger(columns[id])&&columns[id]>=(axisForPin?-1:0)&&columns[id]<5000;
    const legacyCols=Math.max(3,...ordered.map(k=>groups7.get(k).length),...visibleBuildings.map(x=>pinned(x.id)?columns[x.id]+1:0));
    const axis=tiers.size>0;
    const origin=layout?.origin??Math.floor(legacyCols/2);
@@ -975,7 +1234,19 @@ const MWTech=(()=>{
     commitLayout()
    },'mwAuto'),btn('Auto layout',()=>edit(null),'mwAuto'));
    edges=edges.filter(e=>nodes.has(e.from)&&nodes.has(e.to));
-   const free=g.items.filter(x=>!known.has(x.id)&&!attached.has(x.id));
+   const movable='.mwProducts .mwLink[data-key^="unit:"],.mwPair .mwLink,.mwAssigned';
+   for(const n of grid.querySelectorAll(movable))if(!known.has(n.dataset.key.slice(5)))n.classList.add('mwMovable');
+   const pool=new Map(g.items.filter(x=>!known.has(x.id)&&!attached.has(x.id)&&!intermediate.has(x.id)).map(x=>[x.id,x]));
+   const parkedUnits=new Set(),hiddenUnits=new Set();
+   for(const [k,mode] of omitted){
+    const [host,id]=JSON.parse(k);
+    if(mode==='parked')parkedUnits.add(id);
+    if(mode==='hidden')hiddenUnits.add(id);
+    if(mode==='moved'&&!manual.has(id)&&!attached.has(id)&&find(id))pool.set(id,find(id))
+   }
+   for(const id of hiddenUnits)pool.delete(id);
+   for(const id of parkedUnits)if(find(id))pool.set(id,find(id));
+   const free=[...pool.values()];
    const drawer=el('div','mwDock'),extra=el('div','mwExtra'),toggle=btn('',()=>showDrawer(!drawerOpen),'mwHandle');
    const stored=buildings.filter(b=>owner(b.id)),excluded=buildings.filter(b=>hidden.has(b.id));
    const count=stored.length+free.length;
@@ -997,6 +1268,19 @@ const MWTech=(()=>{
     extra.append(b)
    }
    for(const x of free)extra.append(link(x.id));
+   if(omitted.size){
+    const box=el('details','mwHidden mwUnitRestore');
+    box.append(el('summary','','Removed or moved units · '+omitted.size));
+    for(const [k] of omitted){
+     const [host,id]=JSON.parse(k);
+     box.append(btn('Restore · '+lookup(id,'unit').name+' ['+id+']'+(host?' dans '+lookup(host,'unit').name+' ['+host+']':''),()=>{
+      omitted.delete(k);
+      if(host&&!nativeAt(host,id))pins[id]=host;
+      commitLayout()
+     },'mwAuto'))
+    }
+    extra.append(box)
+   }
    if(excluded.length){
     const box=el('details','mwHidden');box.append(el('summary','','Removed from tree · '+excluded.length));
     for(const x of excluded){
@@ -1016,31 +1300,73 @@ const MWTech=(()=>{
      for(const row of data){
       const layout=row.k.startsWith('@layout:');
       const group=layout?JSON.parse(row.k.slice(8)).filter(Boolean).join(' + '):row.k;
-      const add=(text,id,tip='')=>result.set(JSON.stringify([row.k,text]),{group:group||misc,text,id,tip});
+      const add=(type,a,b,text,id,tip='')=>result.set(JSON.stringify([row.k,type,a,b]),{group:group||misc,text,id,tip});
       if(!layout)continue;
-      for(const [id,b] of Object.entries(row.units||{}))add(name(id)+' linked to '+name(b),b,'Check Units Trained (utra) on '+name(b)+' and check for transformations.');
-      for(const {from,to} of row.arrows||[])add('Added arrow · '+name(from)+' → '+name(to),to,'Check whether this arrow indicates a requirement, an upgrade or a visual cue.');
+      for(const [id,b] of Object.entries(row.units||{}))add('unit',id,b,name(id)+' linked to '+name(b),b,'Check Units Trained (utra) on '+name(b)+' and check for transformations.');
+      for(const {from,to} of row.arrows||[])add('arrow',from,to,'Added arrow · '+name(from)+' → '+name(to),to,'Check whether this arrow indicates a requirement, an upgrade or a visual cue.');
      }
      return result
     }
     const before=describe(profile.base),after=describe(records());
-    const decisions=profile.review??=new Map;
+    const storage='mw.tech.review.v1.'+profile.path;
+    const states=['Review','To do','Done','Ignore'];
+    const archived=t=>t==='Done'||t==='Ignore';
+    const decisions=new Map();
+    const warning=el('p','mwReviewError');
+    try{
+     for(const [key,value] of JSON.parse(localStorage.getItem(storage)||'[]')){
+      if(states.includes(value?.status))decisions.set(key,value)
+     }
+    }catch{warning.textContent='Could not read local history. Decisions cannot be saved.'}
     for(const [k,v] of after)entries.set(k,{...v,state:before.has(k)?'Saved':'Pending'});
     for(const [k,v] of before)if(!after.has(k))entries.set('-'+k,{...v,state:'Removed since last save',tip:''});
     root.append(dlg);dlg.onclose=()=>dlg.remove();dlg.onkeydown=e=>e.stopPropagation();
+    const pending=el('div','mwPending'),history=el('details','mwHistory');
     dlg.append(btn('Close',()=>dlg.close(),'mwClose'),el('h3','','Checklist · All races'),
-     el('p','','Review manually assigned units and added arrows. Layout changes are excluded. Review status lasts for this session. The map stays unchanged.'));
-    if(!entries.size)dlg.append(el('p','','No manual links to review.'));
-    for(const [k,v] of entries){
-     const box=el('div','mwReviewRow'),choice=el('select');
-     box.append(el('small','',v.group+' · '+v.state),el('div','',v.text));
-     if(v.tip)box.append(el('p','',v.tip));
-     for(const t of ['Review','To do','Done','Ignore'])choice.add(new Option(t,t));
-     choice.value=decisions.get(k)||'Review';choice.onchange=()=>decisions.set(k,choice.value);
-     choice.setAttribute('aria-label',v.text);box.append(choice);
-     if(v.id&&find(v.id))box.append(btn('Open in Objects ↗',()=>{dlg.close();open(v.id,'unit')},'mwAuto'));
-     dlg.append(box)
+     el('p','','Decisions are saved locally for this map. The map is unchanged.'),warning,pending,history);
+    function refresh(){
+     pending.replaceChildren();
+     const title=el('summary');
+     history.replaceChildren(title);
+     function display(k,v,present){
+      const record=decisions.get(k),status=record?.status||states[0];
+      const box=el('div','mwReviewRow'),choice=el('select');
+      const date=record?.time?' · '+new Date(record.time).toLocaleString('en-US'):'';
+      box.append(el('small','',v.group+' · '+(present?v.state:'Link no longer in view')+date),el('div','',v.text));
+      if(v.tip)box.append(el('p','',v.tip));
+      if(present){
+       for(const t of states)choice.add(new Option(t,t));
+       choice.value=status;
+       choice.setAttribute('aria-label',v.text);
+       choice.onchange=()=>{
+        const next=new Map(decisions);
+        if(choice.value===states[0])next.delete(k);
+        else next.set(k,{...v,status:choice.value,time:Date.now()});
+        try{
+         if(warning.textContent)throw Error();
+         localStorage.setItem(storage,JSON.stringify([...next]))
+        }catch{
+         choice.value=status;
+         warning.textContent='Could not save locally. Status unchanged.';
+         warning.scrollIntoView();return
+        }
+        if(next.has(k))decisions.set(k,next.get(k));else decisions.delete(k);
+        refresh()
+       };
+       box.append(choice)
+      }else box.append(el('strong','',status+' '));
+      if(v.id&&find(v.id))box.append(btn('Open in Objects ↗',()=>{dlg.close();open(v.id,'unit')},'mwAuto'));
+      (archived(status)?history:pending).append(box)
+     }
+     for(const [k,v] of entries)if(!archived(decisions.get(k)?.status))display(k,v,true);
+     for(const [k,v] of [...decisions].sort((a,b)=>b[1].time-a[1].time)){
+      if(archived(v.status))display(k,entries.get(k)||v,entries.has(k))
+     }
+     if(!pending.children.length)pending.append(el('p','','No manual links to review.'));
+     history.hidden=history.children.length===1;
+     title.textContent='Completed or ignored tasks · '+(history.children.length-1)
     }
+    refresh();
     dlg.showModal()
    }
    $('.mwBanner').append(btn('Checklist',checklist,'mwAuto'));
@@ -1099,6 +1425,25 @@ const MWTech=(()=>{
      }
      input.oninput=update;dlg.append(input,list);update()
     }else{
+     if(slots.has(id)){
+      const here=slots.get(id),row=levelOf.get(id);
+      for(const side of [-1,1]){
+       const dir=axis?Math.sign(here-mid)||side:1;
+       const start=here+(dir===side?side:0);
+       const affected=[...slots].filter(([i,c])=>levelOf.get(i)===row&&!tiers.has(i)&&(c-start)*dir>=0);
+       if(!affected.length)continue;
+       const shift=amount=>{
+        for(const [i,c] of slots)if(!tiers.has(i))columns[i]=c;
+        for(const [i,c] of affected)columns[i]+=amount*dir;
+        commitLayout()
+       };
+       const where=side<0?' on the left':' on the right';
+       dlg.append(action('Insert empty column'+where,()=>shift(1)));
+       const empty=here+side;
+       if(empty>=0&&(!axis||empty!==mid)&&![...slots].some(([i,c])=>levelOf.get(i)===row&&c===empty))
+        dlg.append(action('Remove gap'+where,()=>shift(-1)))
+      }
+     }
      dlg.append(action('Associate with…',()=>menu(id,x,y,true)));
      if(!key){
       for(const [text,op] of [['Create arrow','create'],['Remove arrow','remove'],['Restore arrow','restore']]){
@@ -1119,7 +1464,36 @@ const MWTech=(()=>{
     dlg.style.left=Math.max(6,Math.min(x,innerWidth-r.width-8))+'px';
     dlg.style.top=Math.max(6,Math.min(y,innerHeight-r.height-8))+'px'
    }
+   function unitMenu(n,x,y){
+    const id=n.dataset.key.slice(5),host=n.closest('.mwCard')?.dataset.id;
+    const dlg=el('dialog','mwPopup');
+    root.append(dlg);dlg.onclose=()=>dlg.remove();dlg.onkeydown=e=>e.stopPropagation();
+    const action=(title,fn)=>dlg.append(btn(title,()=>{dlg.close();fn()},'mwAction'));
+    dlg.append(el('h3','',lookup(id,'unit').name+' · '+id));
+    if(host)dlg.append(el('p','','In '+lookup(host,'unit').name+' ['+host+']'));
+    if(host&&n.classList.contains('mwRelative')){
+     action('Detach from this building',()=>{
+      const i=pairs.findIndex(p=>p.includes(id)&&p.includes(host));
+      if(i>=0){pairs.splice(i,1);muted.delete(signature({from:id,to:host,source:true}));commitLayout()}
+     })
+    }else{
+     if(host)action('Move to No producer',()=>relocate(id,host,null));
+     action('Remove this unit from view',()=>relocate(id,host,false))
+    }
+    action('Open in Objects ↗',()=>open(id,'unit'));
+    action('Close',()=>{});
+    dlg.showModal();
+    dlg.style.left=Math.max(6,Math.min(x,innerWidth-dlg.offsetWidth-8))+'px';
+    dlg.style.top=Math.max(6,Math.min(y,innerHeight-dlg.offsetHeight-8))+'px'
+   }
    root.oncontextmenu=e=>{
+    const inner=e.target.closest('.mwLink:not(.mwMain):not(.mwStored)');
+    if(inner){
+     e.preventDefault();e.stopPropagation();
+     if(!busy&&inner.dataset.key?.startsWith('unit:')&&inner.closest('.mwCard,.mwExtra')&&!known.has(inner.dataset.key.slice(5)))unitMenu(inner,e.clientX,e.clientY);
+     return
+    }
+    if(e.target.closest('.mwPair,.mwProducts,.mwSub,.mwAssoc')){e.preventDefault();return}
     const b=e.target.closest('.mwCard,.mwStored');if(!b||busy)return;
     e.preventDefault();e.stopPropagation();menu(b.dataset.id||b.dataset.key.slice(5),e.clientX,e.clientY)
    };
@@ -1172,9 +1546,18 @@ const MWTech=(()=>{
       if(!ports.has(key))ports.set(key,[]);
       ports.get(key).push(e)
      }
+     // A free endpoint column can carry the full vertical run.
+     if(!e.unit&&e.start!==e.finish&&e.c!==e.d){
+      const between=bands.slice(Math.min(e.i,e.j)+1,Math.max(e.i,e.j));
+      const free=c=>between.every(row=>![...row.children].some(n=>slots.get(n.dataset.id)===c))
+       &&!routes.some(t=>t!==e&&slots.get(t.from)===c&&slots.get(t.to)===c&&
+        Math.max(Math.min(levelOf.get(t.from),levelOf.get(t.to)),Math.min(e.i,e.j))<Math.min(Math.max(levelOf.get(t.from),levelOf.get(t.to)),Math.max(e.i,e.j)));
+      if(free(e.d))e.finish=e.start;
+      else if(free(e.c))e.start=e.finish
+     }
      if(e.start!==e.finish||e.unit||e.i===e.j){
       e.channel=e.c+e.side*.5;
-      e.rail=reserve(shafts,e.channel,e.i,e.j,0)
+
      }
     }
    }
@@ -1185,6 +1568,34 @@ const MWTech=(()=>{
     const a=e.from+'/out',b=e.to+'/in';
     if(axes.has(a)||axes.has(b))continue;
     axes.add(a);axes.add(b);e.straight=true
+   }
+   // Compare corridors through the intervening levels before allocating ports.
+   for(const e of routes){
+    if(e.channel==null)continue;
+    if(!e.unit&&e.start!==e.finish){
+     const lo=Math.min(e.i,e.j),hi=Math.max(e.i,e.j);
+     const inside=(x,a,b)=>(x-a)*(x-b)<0;
+     const score=c=>{
+      let value=Math.abs(c-e.c)+Math.abs(c-e.d)+.01*Math.abs(c-e.c);
+      for(const t of routes){
+       if(t===e)continue;
+       if(t.direct&&t.i>lo&&t.i<hi&&inside(c,t.c,t.d))value+=100;
+       if(t.straight){
+        const top=Math.min(t.i,t.j),bottom=Math.max(t.i,t.j);
+        if(top<e.start&&bottom>=e.start&&inside(t.c,e.c,c))value+=100;
+        if(top<e.finish&&bottom>=e.finish&&inside(t.c,c,e.d))value+=100
+       }
+      }
+      return value
+     };
+     let best=score(e.channel);
+     for(let c=Math.min(e.c,e.d)-.5;c<=Math.max(e.c,e.d)+.5;c++){
+      const cost=score(c);
+      if(cost<best){best=cost;e.channel=c}
+     }
+     e.side=Math.sign(e.channel-e.c)
+    }
+    e.rail=reserve(shafts,e.channel,e.i,e.j,0)
    }
    // A track is a horizontal segment in a gap. Each end either enters
    // from above or from below. Order segments before assigning heights.
@@ -1254,12 +1665,15 @@ const MWTech=(()=>{
    function port(e,key){
     const peers=ports.get(key);
     const out=key.endsWith('/out');
-    peers.sort((a,b)=>out?a.d-b.d:a.c-b.c);
+    // The first and last bend determine the order, even when the final
+    // building lies farther away than the chosen corridor.
+    const facing=t=>t.channel??(out?t.d:t.c);
+    peers.sort((a,b)=>facing(a)-facing(b)||(out?a.d-b.d:a.c-b.c));
     // Reserve the same centre port at both ends of a clear vertical link.
     const trunk=t=>t.straight;
     if(trunk(e))return 0;
     if(peers.some(trunk)){
-     const offset=t=>out?t.d-t.c:t.c-t.d;
+     const offset=t=>facing(t)-(out?t.c:t.d);
      const side=offset(e)<0?-1:1;
      const same=peers.filter(t=>!trunk(t)&&(offset(t)<0?-1:1)===side);
      return side*(side<0?same.length-same.indexOf(e):same.indexOf(e)+1)*Math.min(23,60/same.length)
@@ -1270,18 +1684,23 @@ const MWTech=(()=>{
     svg.querySelectorAll('g').forEach(p=>p.remove());
     const rect=n=>({x:n.offsetLeft+(n._dx||0),y:n.offsetTop+(n._dy||0),w:n.offsetWidth,h:n.offsetHeight});
     const lane=(k,i)=> (bands[k]?.offsetTop??board.offsetHeight)-space(k)/2+(i-((tracks.get(k)?.length||1)-1)/2)*13;
+    const heights=new Map();
+    for(const t of routes)if(t.direct&&!t.unit){
+     heights.set(t.i,Math.min(heights.get(t.i)??Infinity,t.a.offsetHeight,t.b.offsetHeight))
+    }
     for(const e of routes){
      const a=rect(e.a),b=rect(e.b),right=e.side===1;
-     const sx=a.x+(right?a.w:0),sy=a.y+(e.unit?(e.source.getBoundingClientRect().top-e.a.getBoundingClientRect().top)*100/zoom+e.source.offsetHeight/2:a.h/2);
+     const sx=a.x+(right?a.w:0),sy=a.y+(e.unit?(e.source.getBoundingClientRect().top-e.a.getBoundingClientRect().top)*100/zoom+e.source.offsetHeight/2:(e.direct?heights.get(e.i):a.h)/2);
      let d;
      if(e.direct){
       const tx=b.x+(right?0:b.w),ty=b.y+Math.max(20,Math.min(b.h-20,sy-b.y));
-      d='M'+sx+' '+sy+(sy===ty?'':' H'+((sx+tx)/2)+' V'+ty)+' H'+tx
+      const startY=e.unit?sy:ty;
+      d='M'+sx+' '+startY+(startY===ty?'':' H'+((sx+tx)/2)+' V'+ty)+' H'+tx
      }else{
       const x=a.x+a.w/2+e.exit,u=b.x+b.w/2+e.entry;
       const v=b.y+(e.down||e.i===e.j?0:b.h),y=a.y+(e.down?a.h:0);
       const h=lane(e.finish,e.last);
-      const rail=sx+e.side*(gap/2+e.shift);
+      const rail=a.x+a.w/2+(e.channel-e.c)*step+e.side*e.shift;
       d=(e.unit||e.i===e.j)?'M'+sx+' '+sy+' H'+rail:'M'+x+' '+y;
       if(e.first!=null)d+=' V'+lane(e.start,e.first)+' H'+rail;
       if(e.straight&&Math.abs(x-u)<1)d='M'+x+' '+y+' V'+v;else d+=' V'+h+' H'+u+' V'+v
@@ -1301,7 +1720,7 @@ const MWTech=(()=>{
    board.ondragstart=drawer.ondragstart=e=>e.preventDefault();
    let busy=false;
    board.onpointerdown=drawer.onpointerdown=e=>{
-    const handle=e.target.closest('.mwMain,.mwAssigned,.mwExtra .mwLink');
+    const handle=e.target.closest('.mwMain,.mwMovable,.mwExtra .mwLink');
     if(!handle||busy||e.button!==0||!e.isPrimary)return;
     const card=handle.matches('.mwMain')?handle.closest('.mwCard'):null,id=handle.dataset.key.slice(5);
     if(card&&tiers.has(id))return;
@@ -1381,7 +1800,10 @@ const MWTech=(()=>{
       if(apply&&target===drawer)park(id);
       else if(apply&&target&&(target!==card.parentNode||delta))place(id,target,delta,e.shiftKey)
      }else if(returning){if(apply&&target)restore(id,target.dataset.row)}
-     else if(apply&&target&&target.dataset.id!==manual.get(id))edit(pins,id,target.dataset.id)
+     else if(apply&&target){
+      const host=handle.closest('.mwCard')?.dataset.id;
+      if(host||target!==drawer)relocate(id,host,target===drawer?null:target.dataset.id)
+     }
     }
     window.addEventListener('keydown',escape,true);
     handle.onpointermove=move;handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=end
@@ -1408,6 +1830,88 @@ const MWTech=(()=>{
    scroll.onpointerup=scroll.onpointercancel=scroll.onlostpointercapture=e=>{
     if(pan?.id===e.pointerId){pan=null;scroll.classList.remove('mwPanning')}
    };
+   // Render a detached copy at the logical board size, independent of the viewport.
+   async function poster(){
+    if(!live()||busy)return;
+    const dlg=el('dialog','mwPopup mwPrint'),status=el('p','','Preparing poster…');
+    const close=btn('Close',()=>dlg.close(),'mwAuto');
+    let url;
+    dlg.append(status,close);root.append(dlg);dlg.showModal();
+    dlg.onclose=()=>{if(url)URL.revokeObjectURL(url);dlg.remove()};
+    const paper=el('section','mwPage mwPaper');
+    try{
+     await document.fonts.ready;
+     if(!live()||!dlg.open)return;
+     const w=Math.max(1100,board.offsetWidth+64);
+     paper.style.width=w+'px';paper.style.fontSize=getComputedStyle(root).fontSize;
+     const head=$('.mwBanner').cloneNode(true);
+     head.querySelectorAll('button').forEach(n=>n.remove());
+     head.querySelector('.mwNote').textContent=summary;
+     paper.append(head);
+     if($('.mwFlow'))paper.append($('.mwFlow').cloneNode(true));
+     const copy=board.cloneNode(true);
+     copy.classList.remove('mwOnly');copy.style.transform='none';
+
+     paper.append(copy);
+     paper.querySelectorAll('.mwLink,path').forEach(n=>{
+      n.classList.remove('mwLit','mwHit','mwActive','mwUnlocked',...(n.dataset.marks||'').split(' ').filter(Boolean));
+      delete n.dataset.roles;n.style.removeProperty('--mark');
+      n.querySelector('.mwPic')?.style.removeProperty('box-shadow')
+     });
+     // Keep the live page and its marker references intact.
+     copy.querySelectorAll('marker').forEach(m=>m.id='print'+m.id);
+     copy.querySelectorAll('[marker-end]').forEach(p=>p.setAttribute('marker-end',p.getAttribute('marker-end').replace('#mwArr','#printmwArr')));
+     document.body.append(paper);
+     const h=paper.offsetHeight;
+     // Preserve the measured row positions even when system font metrics vary.
+     const rows=[...copy.querySelectorAll('.mwRow')].map(n=>[n,n.getBoundingClientRect().height]);
+     for(const [n,height] of rows)n.style.height=height+'px';
+     const factor=Math.min(2,12000/Math.max(w,h),Math.sqrt(24000000/(w*h)));
+     const W=Math.floor(w*factor),Hgt=Math.floor(h*factor);
+     if(!W||!Hgt)throw Error('Image dimensions are too large');
+     const cache=new Map();
+     let missing=0;
+     async function embed(src){
+      if(src.startsWith('data:'))return src;
+      const r=await fetch(src);
+      if(!r.ok)throw Error('Icon unavailable');
+      const blob=await r.blob();
+      return new Promise((ok,fail)=>{
+       const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=fail;reader.readAsDataURL(blob)
+      })
+     }
+     await Promise.all([...paper.querySelectorAll('img')].map(async img=>{
+      const src=img.src;
+      if(!cache.has(src))cache.set(src,embed(src));
+      try{img.src=await cache.get(src);await img.decode()}catch{missing++;img.remove()}
+     }));
+     if(!dlg.open||!live())return;
+     const style=el('style');
+     const css=[...document.querySelectorAll('head style')].find(s=>s.textContent.includes('.mwBoard{'));
+     if(!css)throw Error('Tech Tree styles not found');
+     const reset=getComputedStyle(board).boxSizing==='border-box'?'*,*:before,*:after{box-sizing:border-box;border:0 solid;margin:0;padding:0}button{font:inherit}':'';
+     style.textContent=reset+css.textContent+
+      '.mwPaper{position:relative!important;left:0!important;top:0!important;margin:0!important;visibility:visible!important}';
+     paper.remove();paper.prepend(style);
+     const source='<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+Hgt+'" viewBox="0 0 '+w+' '+h+'"><foreignObject width="100%" height="100%">'+new XMLSerializer().serializeToString(paper)+'</foreignObject></svg>';
+     const image=new Image();
+     image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(source);
+     await image.decode();
+     const canvas=el('canvas');canvas.width=W;canvas.height=Hgt;
+     const ctx=canvas.getContext('2d');ctx.fillStyle='#0b1017';ctx.fillRect(0,0,W,Hgt);ctx.drawImage(image,0,0);
+     const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));
+     canvas.width=canvas.height=1;
+     if(!blob)throw Error('Not enough memory');
+     if(!dlg.open||!live())return;
+     const link=el('a','mwAuto','Save PNG'),preview=el('img');
+     url=URL.createObjectURL(blob);preview.src=link.href=url;
+     link.download='TechTree-'+g.name.replace(/[^\p{L}\p{N} _-]/gu,'_')+(compact?'-poster':'-detail')+'.png';
+     status.textContent=W+' × '+Hgt+' px'+(missing?' · '+missing+' unavailable icon(s)':'');
+     dlg.prepend(preview);close.before(link);link.focus()
+    }catch(err){status.textContent='Export failed · '+err.message}
+    finally{paper.remove()}
+   }
+   $('.mwBanner').append(btn('Export PNG',poster,'mwAuto'));
    function scale(){let z=zoom/100;board.style.transform='scale('+z+')';size.style.width=width*z+'px';size.style.height=board.offsetHeight*z+'px'}
    function searchFor(next){
     const text=norm(search.trim()),matches=[];
@@ -1419,14 +1923,18 @@ const MWTech=(()=>{
     if(matches[hit]?.closest('.mwExtra'))showDrawer(true);
     matches[hit]?.scrollIntoView({block:'center',inline:'center'})
    }
-   draw();scale();view={scale,find:searchFor};
+   draw();scale();const rememberPosition=()=>{
+    if(live()&&scroll.isConnected)position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width])
+   };
+   view={scale,find:searchFor,rememberPosition};
    let [left,y,oldWidth=width]=position.get(g.k)||[Math.max(0,(width*zoom/100-scroll.clientWidth)/2),0];scroll.scrollTo(left+(width-oldWidth)*zoom/200,y);
-   scroll.onscroll=()=>position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width]);
+   scroll.onscroll=rememberPosition;
    if(search)searchFor(false);
    if(focus){let [kind,id]=focus.split(':');details(id,kind)}
    root.onkeydown=e=>{if(e.target.closest('.mwPopup'))return;if(e.key==='Escape'&&!info.hidden){e.stopPropagation();info.querySelector('button').click()}};
    document.fonts.ready.then(()=>{if(live()){draw();scale();if(focus){let [kind,id]=focus.split(':');highlight(id,kind)}}})
   }
+  context={grouped,find:id=>lists.find('unit',id),units:()=>lists.shown('unit'),problem:()=>lists.problem('unit'),key:()=>JSON.stringify([stamp(),profileKey(),G(revision),lists.of('unit')?.length,lists.shown('unit')?.length])};
   return {page:{id:'showTechTree',name:'Tech Tree',short:'Tech Tree',icon:treeIcon,toolbar:pi(top,{}),stage:pi(stage,{})},commands:[]}
  }
  function treeIcon(anchor){let icon=el('span','mwBranch');icon.innerHTML='<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 5V9M3 13V9H15V13M9 9V13"/><path d="M7 1H11V5H7ZM1 13H5V17H1ZM7 13H11V17H7ZM13 13H17V17H13Z"/></svg>';mount(anchor,icon)}

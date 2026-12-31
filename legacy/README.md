@@ -1,8 +1,8 @@
-# Moonwell Editor 0.4.0 · Mekanical Edition
+# Moonwell Editor 0.4.1 · Mekanical Edition
 
 An unofficial English build for Warcraft III mapmakers. It combines Classic rendering on Windows 7 SP1 x64 with custom race folders, an interactive tech tree, lobby artwork export and reading controls. Based on [Moonwell Editor](https://github.com/wc3-dev/moonwell-editor) by mdlsvensson. Mekanical designed and tested the original modifications with assistance from ChatGPT.
 
-This directory contains the source and build tools. The desktop host and web hooks target the **0.4.0 Windows x64 release**. Building the upstream projects alone will skip these extensions.
+This directory contains the source and build tools. The desktop host and web hooks target the **0.4.1 Windows x64 release**. Building the upstream projects alone will skip these extensions.
 
 ## Using the editor
 
@@ -17,20 +17,29 @@ Launch **Moonwell.cmd** from the output directory. Choose the Warcraft III folde
 | F8 | Reopen captured messages and warnings. |
 | F9 | Adjust text size, zoom, contrast, object list width and row highlighting. Hold Alt over an entry to magnify it. |
 
+### Object folders
+
+In Abilities, select **Group by · Tech Tree**. Expand a faction to see **Heroes** and **Units**. The first includes abilities in the native hero category or referenced by a hero skill list. Other abilities appear under Units. **All trees** keeps item abilities in a separate Items folder. Hover over an ability to see who uses it.
+
+In Upgrades, **Editor suffix** uses the custom suffix first, then user and race information when available. Grouping changes only the view.
+
 ### Arrange a tech tree
 
 Drag a building by its large icon or title to another row. Connections follow it. Hold the pointer near an edge to scroll. Press Escape to cancel. Drop a unit with no producer on a building to add a visual link. Drag it back to the bottom to remove the link. **Reflow** recalculates positions while preserving hidden arrows, associations and exclusions. **Auto layout** resets the custom layout.
 
-### Tech Tree v12
+### Tech Tree v19
 
+- Select **Export PNG** to save the complete layout in either view. Zoom and screen size do not limit the poster area.
+- Insert an empty column from a building menu to leave room for arrows. Right-click a unit inside a building to move or hide just that unit.
+- Simple transformation chains show each intermediate form once. Numbers on arrows correspond to research links below. The inspector lists technical steps when an intermediate form requires research that is already mandatory.
 - Hold Ctrl and drag to pan. Ctrl + wheel zooms around the pointer. Shift + drag swaps columns. Town Hall tiers stay centered.
 - Right-click to associate objects, draw or hide arrows, or remove a branch. The bottom drawer holds objects with no producer. Removing a root includes its exclusive descendants.
 - Choose an upgrade to see its requirements in yellow, research sites in cyan and beneficiaries in pink. Purple identifies a transformation branch. Multiple outlines show overlapping roles. Hover for names or check the inspector headings.
 - Select an ability to locate its users and production sites. Select a worker to highlight what it builds in green. Red marks upgrades used.
-- **Checklist** lists manually assigned units and added arrows across races. Moving cards and hiding visual clutter add no tasks. Decisions last for this session. Use **Open in Objects** to edit map data explicitly.
+- **Checklist** lists manually assigned units and added arrows across races. Moving cards and hiding visual clutter add no tasks. Decisions persist locally for each map. Completed and ignored entries move into a collapsible history. Use **Open in Objects** to edit map data explicitly.
 - The router orders horizontal segments by estimated intersections after each move. Clear vertical connections keep a center port. Dense trees can still have crossings.
 
-**Save view** stores aliases, merges and layout locally for this map path. Closing the map discards unsaved view edits. Ctrl+Z and Ctrl+Y undo and redo view changes while the tree is active. Saving the map is separate. Zoom and selection preferences persist automatically.
+**Save view** stores aliases, merges and layout locally for this map path. Closing the map discards unsaved view edits. Ctrl+Z and Ctrl+Y undo and redo view changes while keeping your scroll position where space allows. Saving the map is separate. Zoom and selection preferences persist automatically.
 
 The tree resolves town hall equivalents through tier IV where the data allows. It follows transformation abilities on units trained or sold by buildings. In a combined Orc → Black Armor → Chaos tree, this can show a transformed hero under the original altar. The optional shortcut for these three groups uses map-specific research IDs. Check the selected research when using another map. Script-only relationships may need manual links.
 
@@ -44,7 +53,7 @@ The exporter changes the lobby image and inserts a JASS call in the copy to rest
 
 Use Python 3.10+ and the .NET 10 SDK. Prepare these inputs in separate folders outside the output directory.
 
-1. Extract the official [Moonwell Editor 0.4.0 Windows x64 release](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.0). Use the clean folder containing MoonwellEditor.exe and wwwroot. The build verifies the original HTML and JavaScript hashes.
+1. Extract the official [Moonwell Editor 0.4.1 Windows x64 release](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.1). Use the clean folder containing MoonwellEditor.exe and wwwroot. The build verifies the original HTML and JavaScript hashes.
 2. Extract the Windows x64 .NET Desktop Runtime ZIP into a folder containing dotnet.exe, host and shared. The reference build used 10.0.16.
 3. Extract [Microsoft.Web.WebView2 1.0.1518.46](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.1518.46). Collect the managed Microsoft.Web.WebView2.Core, WinForms and Wpf DLLs from lib/net45 and the x64 WebView2Loader.dll from runtimes/win-x64/native. Put those four files together with the package license and notice renamed WebView2-LICENSE.txt and WebView2-NOTICE.txt.
 4. From this directory run the following PowerShell commands, adjusting the input paths. Choose a new output directory.
@@ -66,11 +75,12 @@ Run the optional routing test from this directory with Python and Playwright ins
 ```powershell
 python -m playwright install chromium
 python tests/routing.py
+python tests/transformations.py
 ```
 
 The legacy browser and operating system are unsupported. Use trusted local files. Back up working maps. No Warcraft III data, personal maps, profiles or Microsoft runtimes are included in this source directory.
 
-For an optional lobby smoke test use the 0.4.0 core sources from revision 60f292c7fb251304cc0a1dda698d256560f6986a.
+For an optional lobby smoke test use the 0.4.1 core sources from revision eefdf8fd362740f39bf6de00e2d6691cb70af943.
 
 ```powershell
 dotnet run --project tests/Smoke.csproj -p:CoreRoot=C:\Build\core -- C:\Build\core
