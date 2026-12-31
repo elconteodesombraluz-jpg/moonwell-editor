@@ -1,4 +1,4 @@
-// Moonwell 0.3.1 · virtual folders and technology poster
+// Moonwell 0.4.0 · virtual folders and technology poster
 const MWTech=(()=>{
  const pref=(key,defaultValue)=>{try{return localStorage.getItem('mw.tech.'+key)??defaultValue}catch{return defaultValue}};
  const save=(key,value)=>{try{localStorage.setItem('mw.tech.'+key,value)}catch{}};
@@ -62,7 +62,7 @@ const MWTech=(()=>{
  function mount(anchor,node){const host=createHost();host.append(node);A(anchor,host)}
  function subject(shell,lists){
   const stamp=()=>shell.map?.id+'-'+shell.map?.state.parts.objects?.version;
-  const revision=H(0),cache=new Map,position=new Map;
+  let neutralLinks=false,resizeTree,isolate=false,drawerOpen=false;const revision=H(0),cache=new Map,position=new Map;
   let compact=pref('poster','1')==='1',cacheKey='',view=null,choice=null,zoom=Number(pref('zoom','100'))||100,search='',focus='';
   const profileKey=()=> 'mw.tech.races.v3.'+norm(shell.map?.info?.path||String(shell.map?.id));
   const family=['orc','black armor upgrade','chaos'];
@@ -100,12 +100,12 @@ const MWTech=(()=>{
   function persist(){
    const s=draft();
    try{
-    if(s.broken||localStorage.getItem(s.dest)!==s.source){notify('Profile changed elsewhere or unreadable. View not saved.');return}
+    if(s.broken||localStorage.getItem(s.dest)!==s.source){notify('The profile changed elsewhere or could not be read. View not saved.');return}
     const saved=JSON.stringify(s.data);
     localStorage.setItem(s.dest,saved);save('race',document.querySelector('.mwTools select')?.value??'');
     s.source=saved;s.base=s.data;s.h.legacy=false;
     notify('View saved locally · Map unchanged');R(revision,G(revision)+1)
-   }catch{notify('Could not save locally. The view is temporary.')}
+   }catch{notify('Local save failed. This view is still temporary.')}
   }
   function remember(data,from,to){
    const before=records(),h=historyFor(before);
@@ -158,7 +158,7 @@ const MWTech=(()=>{
    const possible=raw.filter(x=>x.k&&x.k!==key&&!busy.has(x.k));
    let steps=(own?.steps||[]).map(s=>({...s}));
    const dlg=el('dialog','mwEditor');
-   dlg.innerHTML='<form><h2>Manage race</h2><label>Tech Tree display name<input maxlength="60" required></label><p class="mwBase"></p><div class="mwSteps"></div><div class="mwAdd"></div><p>Each branch can be linked to a research upgrade. Choose Apply to preview the tree, then Save view to keep it. Editor suffixes stay unchanged.</p><div role="alert"></div><footer></footer></form>';
+   dlg.innerHTML='<form><h2>Organize race</h2><label>Display name in Tech Tree<input maxlength="60" required></label><p class="mwBase"></p><div class="mwSteps"></div><div class="mwAdd"></div><p>Each branch can require a technology. Apply previews your changes. Choose Save view to keep them. Editor suffixes stay unchanged.</p><div role="alert"></div><footer></footer></form>';
    const $=q=>dlg.querySelector(q),name=$('input'),panel=$('.mwSteps'),actions=$('.mwAdd'),error=$('[role=alert]');
    name.value=own?.name||base.name;
    $('.mwBase').textContent='Base group · '+base.name+' ('+base.items.length+')';
@@ -192,7 +192,7 @@ const MWTech=(()=>{
     }
     steps.forEach((s,i)=>{
      let row=el('div','mwStep'),suffix=pick(possible.filter(x=>x.k===s.k||!steps.some(z=>z.k===x.k)).map(x=>[x.k,x.name+' ('+x.items.length+')']),s.k,'Suffix '+(i+1),v=>s.k=v);
-     let tech=pick([['','No linked research'],...upgrades.map(x=>[x.id,(x.name||x.id)+' · '+x.id])],s.gate,'Research '+(i+1),v=>s.gate=v);
+     let tech=pick([['','No technology required'],...upgrades.map(x=>[x.id,(x.name||x.id)+' · '+x.id])],s.gate,'Research '+(i+1),v=>s.gate=v);
      const up=btn('↑',()=>{if(i){[steps[i-1],steps[i]]=[s,steps[i-1]];draw()}});
      up.disabled=!i;up.title='Move branch up';
      row.append(el('span','',String(i+1)),suffix,tech,up,btn('Remove',()=>{steps.splice(i,1);draw()}));panel.append(row)
@@ -208,12 +208,14 @@ const MWTech=(()=>{
   }
   function top(anchor){
    let bar=el('div','mwTools');
-   bar.innerHTML='<strong>Race</strong><select aria-label="Race or suffix"></select><input placeholder="Name or ID…" aria-label="Search this race"><button title="Next result">Next</button><button title="Zoom out">−</button><button title="Reset zoom"></button><button title="Zoom in">+</button><button title="Refresh relationships">↻</button><button title="Switch between compact icons and full names"></button>';
+   bar.innerHTML='<strong>Race</strong><select aria-label="Race or suffix"></select><input placeholder="Name or ID…" aria-label="Search this race"><button title="Next match">Next</button><button title="Zoom out">−</button><button title="Reset zoom"></button><button title="Zoom in">+</button><button title="Reload relationships">↻</button><button title="Toggle compact poster and full names"></button>';
    let [sel,input,next,minus,reset,plus,refresh,poster]=bar.querySelectorAll('select,input,button');
    poster.textContent=compact?'Detailed view':'Poster view';
    poster.onclick=()=>{compact=!compact;save('poster',compact?'1':'0');poster.textContent=compact?'Detailed view':'Poster view';position.clear();R(revision,G(revision)+1)};
    input.value=search;reset.textContent=zoom+' %';
    function resize(z){zoom=Math.max(60,Math.min(220,z));save('zoom',zoom);reset.textContent=zoom+' %';view?.scale()}
+   resizeTree=resize;
+   reset.title='Ctrl + wheel to zoom · Ctrl + drag to pan · Click to reset to 100%';
    minus.onclick=()=>resize(zoom-10);plus.onclick=()=>resize(zoom+10);reset.onclick=()=>resize(100);
    refresh.onclick=()=>{cache.clear();R(revision,G(revision)+1)};
    sel.onchange=()=>{focus='';search=input.value='';choice=sel.value;save('race',choice);R(revision,G(revision)+1)};
@@ -229,20 +231,20 @@ const MWTech=(()=>{
       const after=split(before,k);if(!after){notify('Nothing to undo in Tech Tree');return}
       if(action==='split')remember(after,k,k);message='Merge undone · Ctrl+Y to redo';
       if(action==='undo')write(after,{undo:[],redo:[{before:after,after:before,from:k,to:k}]});
-      else message='Groups split · Ctrl+Z to undo'
+      else message='Groups separated · Ctrl+Z to undo'
      }else{
       const redo=action==='redo',change=h[action].pop();
       if(!change){notify(redo?'Nothing to redo in Tech Tree':'Nothing to undo in Tech Tree');return}
       h[redo?'undo':'redo'].push(change);target=redo?change.to:change.from;
       write(redo?change.after:change.before,h);
-      message=redo?'Tech Tree · Change restored':'Tech Tree · Change undone'
+      message=redo?'Tech Tree · Edit redone':'Tech Tree · Edit undone'
      }
-    }catch{notify('Cannot update local history');return}
+    }catch{notify('Could not update local history');return}
     choice=target;search=input.value=focus='';position.clear();notify(message);R(revision,G(revision)+1)
    }
    historyAction=change;
    t(()=>()=>{if(historyAction===change)historyAction=null});
-   const undo=btn('↶ Undo',()=>change('undo'),'mwUndo'),redo=btn('↷ Redo',()=>change('redo'),'mwRedo'),apart=btn('Split',()=>change('split'),'mwSplit');
+   const undo=btn('↶ Undo',()=>change('undo'),'mwUndo'),redo=btn('↷ Redo',()=>change('redo'),'mwRedo'),apart=btn('Unmerge',()=>change('split'),'mwSplit');
    const keep=btn('Save view',persist,'mwKeep');
    const discard=btn('Discard',()=>{const s=draft();remember(s.base,sel.value,sel.value);focus=search=input.value='';position.clear();notify('Original view restored');R(revision,G(revision)+1)},'mwDiscard');
    const status=el('span','mwStatus');status.setAttribute('role','status');
@@ -264,7 +266,7 @@ const MWTech=(()=>{
    })
   }
   function selected(all){
-   const wanted=choice??pref('race',null);return all.find(g=>g.k===wanted||g.phases?.some(s=>s.group.k===wanted))??all.find(g=>g.k&&g.items.some(building))??all[0]
+   const wanted=choice??pref('race','dwarf');return all.find(g=>g.k===wanted||g.phases?.some(s=>s.group.k===wanted))??all.find(g=>g.k&&g.items.some(building))??all[0]
   }
   function stage(anchor){
    const root=el('section','mwPage');mount(anchor,root);
@@ -276,7 +278,7 @@ const MWTech=(()=>{
      if(cacheKey!==key){cacheKey=key;cache.clear();position.clear();focus=''}
      const group=selected(grouped(entries||[]));
      view=null;
-     root.replaceChildren(el('div','mwWait',error||(!group&&entries?'No units':'Loading buildings…')));
+     root.oncontextmenu=null;root.replaceChildren(el('div','mwWait',error||(!group&&entries?'No units':'Reading buildings…')));
      if(group)load(group,key,root,()=>live&&key===stamp()).catch(ex=>{if(live)root.replaceChildren(el('div','mwWait',String(ex.message||ex)))})
     });
     return ()=>{live=false;view=null}
@@ -410,7 +412,7 @@ const MWTech=(()=>{
    }
    if(!live())return;
    const resolve=id=>halls.get(tierOf(id))||id;
-   const needs=f=>[...new Set((f.ureq||f.greq||[]).map(resolve))];
+   const needs=f=>[...new Set([...f.ureq||[],...f.greq||[],...f.areq||[]].map(resolve))];
    const members=[...new Set([...byId.keys(),...tiers.keys()])].map(id=>find(id)).filter(Boolean);
    let known=new Set(buildings.map(x=>x.id)),edges=[],attached=new Set,rank=new Map;
    for(let x of buildings){
@@ -420,30 +422,143 @@ const MWTech=(()=>{
     for(let id of [...f.utra||[],...f.useu||[]])attached.add(id)
    }
    for(const c of changes)if(known.has(c.from)&&known.has(c.to)&&branches.get(c.to)>branches.get(c.from)&&!edges.some(e=>e.from===c.from&&e.to===c.to))edges.push({...c,morph:true});
-   // Ignore back edges for layout only. All connections remain in the data.
-   function level(id,seen=new Set){
-    if(rank.has(id))return rank.get(id);
-    if(seen.has(id))return -1;
-    seen.add(id);
-    let n=Math.max(branches.get(id)||0,...(F(id).ureq||[]).map(tierOf).map(t=>t-1));
-    for(let e of edges)if(e.to===id)n=Math.max(n,1+level(e.from,seen));
-    seen.delete(id);rank.set(id,n);return n
+   // A prerequisite sets a minimum tier. Only an upgrade advances one row.
+   const builders=new Map,producers=new Map;
+   function index(map,key,id){if(!map.has(key))map.set(key,[]);map.get(key).push(id)}
+   for(const u of members){
+    for(const id of F(u.id).ubui||[])index(builders,id,u.id);
+    for(const id of F(u.id).utra||[])index(producers,id,u.id)
    }
-   buildings.forEach(x=>level(x.id));
+   const techs=new Set([...members.filter(u=>known.has(u.id)||F(u.id).ubui?.length).flatMap(u=>needs(F(u.id))),...research.keys()]);
+   for(const id of techs){
+    if(!find(id,'upgrade')||research.has(id))continue;
+    try{const r=await get(id,'upgrade');research.set(id,r);for(const dep of needs(r))techs.add(dep)}catch{fails++}
+    if(!live())return
+   }
+   const lower=id=>Math.max(0,tierOf(id)-1,rank.get(id)||0);
+   const upper=Math.max(3,...tiers.values());
+   const origins=new Map;
+   for(const e of edges)if(e.up)index(origins,e.to,e.from);
+   function upgradesTo(id,target,seen=new Set){
+    if(id===target)return true;
+    if(seen.has(id))return false;
+    seen.add(id);return (origins.get(id)||[]).some(x=>upgradesTo(x,target,seen))
+   }
+   for(const [id,ids] of origins)origins.set(id,ids.filter(x=>!upgradesTo(x,id)));
+   const objects=new Map([...members.map(x=>[x.id,F(x.id)]),...research]);
+   for(const [id,tier] of tiers)rank.set(id,tier-1);
+   for(let pass=0;pass<=objects.size;pass++){
+    let changed=false;
+    for(const [id,f] of objects){
+     if(tiers.has(id))continue;
+     const phase=branches.get(id)||0,gate=phases[phase]?.gate;
+     let value=Math.max(0,...needs(f).map(lower),gate?lower(gate):phase);
+     const parents=origins.get(id);
+     if(parents?.length)value=Math.max(value,Math.min(...parents.map(lower))+1);
+     const sources=known.has(id)?builders.get(id):producers.get(id);
+     if(sources?.length)value=Math.max(value,Math.min(...sources.map(lower)));
+     value=Math.min(value,upper);
+     if(value>lower(id))changed=true;
+     rank.set(id,value)
+    }
+    if(!changed)break
+   }
    const layoutKey='@layout:'+JSON.stringify([g.k,...phases.map(p=>p.group.k)]);
    const layout=records().find(p=>p.k===layoutKey);
    const moves={...layout?.rows},pins={...layout?.units};
+   const columns={...layout?.columns},muted=new Set(layout?.muted||[]);
+   const arrows=(layout?.arrows||[]).map(({from,to})=>({from,to,custom:true}));
+   const signature=e=>JSON.stringify([e.from,e.to,e.custom?'custom':e.source?'pair':e.up?'up':e.morph?'morph':'req']);
+   const parked={...layout?.parked},hidden=new Set(layout?.hidden||[]);
+   const pairs=(layout?.pairs||[]).map(p=>p.slice());
+   const owner=id=>Object.keys(parked).find(k=>parked[k].includes(id));
+   const absent=id=>hidden.has(id)||!!owner(id);
+   const paired=id=>pairs.filter(p=>p.includes(id)).map(p=>p[0]===id?p[1]:p[0]);
+   const originalEdges=edges;
+   // Follow ownership, never prerequisites, associations or visual arrows.
+   const removed={...layout?.removed};
+   function subtree(id){
+    const ids=new Set([id]);
+    const links=originalEdges.filter(e=>e.up||e.morph);
+    for(let n=-1;n!==ids.size;){
+     n=ids.size;
+     for(const e of links)if(ids.has(e.from)&&!hidden.has(e.to)&&links.every(p=>p.to!==e.to||ids.has(p.from)))ids.add(e.to)
+    }
+    return [...ids]
+   }
+   function hideTree(id){
+    const ids=removed[id]=subtree(id);
+    for(const child of ids)hidden.add(child);
+    for(const [k,list] of Object.entries(parked)){
+     const left=list.filter(x=>!hidden.has(x));delete parked[k];
+     if(left.length)parked[left[0]]=left
+    }
+   }
+   if(!layout?.removed)for(const id of [...hidden])hideTree(id);
+   function branch(id){
+    const result=new Set([id]);
+    if(nodes.get(id)?.parentNode!==bands.find(r=>!r.hidden&&r.children.length)&&originalEdges.some(e=>e.to===id))return [...result];
+    // Upgrades and forms belong to their parent. Shared dependencies stay in place.
+    for(let more=true;more;){
+     more=false;
+     for(const e of originalEdges){
+      if(!result.has(e.from)||result.has(e.to)||absent(e.to))continue;
+      const incoming=originalEdges.filter(t=>t.to===e.to);
+      const parents=incoming.filter(t=>t.up||t.morph);
+      if(!(parents.length?parents:incoming).every(t=>result.has(t.from)))continue;
+      result.add(e.to);more=true
+     }
+    }
+    return [...result]
+   }
+   function commitLayout(){
+    focus='';search='';const input=document.querySelector('.mwTools input');if(input)input.value='';
+    edit(true)
+   }
+   function park(id){
+    if(absent(id))return;
+    parked[id]=branch(id);drawerOpen=true;commitLayout()
+   }
+   function restore(id,row){
+    const key=owner(id);if(!key)return;
+    delete parked[key];
+    if(row&&row!==original.get(key))moves[key]=row;
+    else if(row)delete moves[key];
+    commitLayout()
+   }
+   function exclude(id){
+    hideTree(id);commitLayout()
+   }
+   const visibleBuildings=buildings.filter(b=>!absent(b.id));
+   attached.clear();
+   for(const b of visibleBuildings)for(const id of [...F(b.id).utra||[],...F(b.id).useu||[]])attached.add(id);
    function edit(place,id,value){
     if(!live())return;
-    if(place){if(value)place[id]=value;else delete place[id]}
+    if(place&&place!==true){if(value)place[id]=value;else delete place[id]}
     const data=records().filter(p=>p.k!==layoutKey);
-    if(place&&(Object.keys(moves).length||Object.keys(pins).length))
-     data.push({k:layoutKey,name:'',steps:[],rows:moves,units:pins});
-    position.set(g.k,[scroll.scrollLeft,scroll.scrollTop]);
+    if(place&&(Object.keys(moves).length||Object.keys(pins).length||Object.keys(parked).length||hidden.size||pairs.length||Object.keys(columns).length||arrows.length||muted.size))
+     data.push({k:layoutKey,name:'',steps:[],rows:moves,units:pins,parked,hidden:[...hidden],removed,pairs,columns,origin:mid,arrows:arrows.map(({from,to})=>({from,to})),muted:[...muted]});
+    position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width]);
     remember(data,g.k,g.k);R(revision,G(revision)+1)
    }
+   // Include units produced here even when filed under a different suffix.
+   for(const id of attached)if(!facts.has(id)&&find(id))queue.push(find(id));
+   total+=queue.length;
+   await Promise.all([worker(),worker(),worker()]);
+   if(!live())return;
+   for(const id of attached)if(find(id)&&!members.some(x=>x.id===id))members.push(find(id));
+   // Read reverse prerequisites after layout so they cannot move any tier.
+   const pendingTech=[...new Set(members.flatMap(u=>F(u.id).ures||[]))].filter(id=>!research.has(id)&&find(id,'upgrade'));
+   async function loadTech(){
+    while(live()&&pendingTech.length){
+     const id=pendingTech.shift();
+     try{research.set(id,await get(id,'upgrade'))}catch{fails++}
+    }
+   }
+   await Promise.all([loadTech(),loadTech(),loadTech()]);
+   if(!live())return;
    const direct=new Set(attached),derived=new Map,manual=new Map;
-   for(const b of buildings){
+   for(const b of visibleBuildings){
     const queue=[...F(b.id).utra||[],...F(b.id).useu||[]],seen=new Set(queue),list=[];
     for(const from of queue)for(const c of changes){
      if(c.from!==from||seen.has(c.to)||known.has(c.to)||direct.has(c.to))continue;
@@ -456,14 +571,14 @@ const MWTech=(()=>{
     }
     if(list.length)derived.set(b.id,list)
    }
-   for(const x of g.items)if(!known.has(x.id)&&!attached.has(x.id)&&known.has(pins[x.id])){
+   for(const x of g.items)if(!known.has(x.id)&&!attached.has(x.id)&&known.has(pins[x.id])&&!absent(pins[x.id])){
     manual.set(x.id,pins[x.id]);attached.add(x.id)
    }
 
-   root.innerHTML='<div class="mwBanner"><h2></h2><div class="mwLegend"><b>━━▶ Upgrade</b><span>┄┄▶ Requires</span><span class="mwGold">◆ Research</span></div><div class="mwNote"></div></div><div class="mwBody"><div class="mwScroll" tabindex="0"><div class="mwSize"><div class="mwBoard"></div></div></div><aside class="mwDetails" hidden></aside></div>';
+   root.innerHTML='<div class="mwBanner"><h2></h2><div class="mwLegend"><b>━━▶ Upgrade</b><span>┄┄▶ Requirements</span><span class="mwGold">◆ Research</span></div><div class="mwNote"></div></div><div class="mwBody"><div class="mwScroll" tabindex="0"><div class="mwSize"><div class="mwBoard"></div></div></div><aside class="mwDetails" hidden></aside></div>';
    const $=q=>root.querySelector(q),board=$('.mwBoard'),scroll=$('.mwScroll'),size=$('.mwSize'),info=$('.mwDetails'),note=$('.mwNote');
    $('h2').textContent=g.name;
-   const summary=buildings.length+' buildings · '+g.items.length+' objects'+(fails?' · '+fails+' entries unavailable':'');
+   const summary=visibleBuildings.length+' buildings · '+g.items.length+' objects'+(fails?' · '+fails+' unavailable objects':'');
    note.textContent=summary;
    const lookup=(id,kind)=>find(id,kind)||{name:({TWN1:'Town Hall I',TWN2:'Town Hall II',TWN3:'Town Hall III',TWN4:'Town Hall IV'})[id]||id,id};
    const nodes=new Map;
@@ -475,7 +590,7 @@ const MWTech=(()=>{
     return wrap
    }
    function link(id,kind='unit',big=false){
-    let x=lookup(id,kind),b=btn('',()=>details(id,kind),'mwLink'+(big?' mwMain':'')+(kind==='upgrade'?' mwGold':''));
+    let x=lookup(id,kind),b=btn('',()=>{neutralLinks=false;details(id,kind)},'mwLink'+(big?' mwMain':'')+(kind==='upgrade'?' mwGold':''));
     b.setAttribute('aria-label',(x.name||id)+' · '+id);b.dataset.key=kind+':'+id;b.dataset.search=norm([x.name,x.id,x.suffix].join(' '));
     b.title=[x.name,x.suffix,id].filter(Boolean).join(' · ');
     b.append(picture(x),el('span','mwName',x.name||id));
@@ -493,27 +608,130 @@ const MWTech=(()=>{
     b.ondblclick=()=>open(id,kind);return b
    }
    function open(id,kind){if(find(id,kind))shell.showObject?.(kind,id)}
+   // Keep the detail panel and the poster on the same object snapshot.
+   let selected=null;
+   function relationsFor(id,kind,f){
+    const req=new Set(needs(f)),built=new Set(f.ubui||[]),used=new Set(f.upgr||[]);
+    const clients=new Set(),places=new Map();
+    if(kind==='ability'){
+     for(const u of members)if(['uabi','uhab'].some(k=>F(u.id)[k]?.includes(id)))clients.add(u.id);
+     for(const u of clients){
+      const sites=[];
+      for(const b of buildings){
+       const data=F(b.id);
+       let why=data.utra?.includes(u)?'Training':data.useu?.includes(u)?'Sale':
+        derived.get(b.id)?.some(c=>c.to===u)?'Transformation':manual.get(u)===b.id?'Manual link':null;
+       if(why)sites.push({b:b.id,why})
+      }
+      places.set(u,sites)
+     }
+    }
+    const hosts=new Set([...places.values()].flat().map(x=>x.b));
+    return {req,built,used,clients,places,hosts}
+   }
+   // The inspector and every occurrence on the poster share typed object keys.
+   const palette={
+    'Requirements':['Need','#ffdf45'],'Required by':['Unlock','#ffad54'],'Research unlocked':['Tech','#ffc08c'],
+    'Builds':['Built','#61f28b'],'Built by':['Builder','#b3ed63'],
+    'Upgrades used':['Used','#ff726e'],'Beneficiaries':['Benefit','#ff89cb'],
+    'Ability users':['Client','#d2a0ff'],'Production site':['Host','#5adeff'],
+    'Researched at':['Lab','#41e7ed'],'Research':['Science','#ffc568'],
+    'Trains':['Train','#82efff'],'Trained by':['Trainer','#68afff'],
+    'Upgrades to':['Next','#87d9ff'],'Upgrades from':['Prev','#a3acff'],
+    'Units sold':['Sell','#f4bd97'],'Items sold':['Stock','#f2d394'],'Sold by':['Shop','#cca8ff'],
+    'Abilities':['Ability','#b3a1ff'],'Hero abilities':['Hero','#e1baff'],'Equivalents':['Equivalent','#becbd8'],
+    'Visual associations':['PairRole','#66e4ce'],'Manual link':['Pin','#ff94a0'],
+    'Incoming arrow':['Incoming','#f9b9d1'],'Outgoing arrow':['Outgoing','#ff91bc'],
+    'Original producer':['Origin','#72c4ff'],'Unlocked forms':['Forms','#c592ff'],
+    'Transformation research':['GateTech','#ed9bff'],'Branch research':['PhaseTech','#d4afff'],
+    'Transforms into':['MorphTo','#e2a2ff'],'Transforms from':['MorphFrom','#aa99ff'],
+    'Transformation ability':['SpellMorph','#e7c2ff'],'Branch':['PhaseRole','#ce99ff']
+   };
+   function register(name,keys){
+    const [cls,color]=palette[name]||palette.Branch;
+    for(const key of keys){
+     if(!selected.roles.has(key))selected.roles.set(key,new Map());
+     selected.roles.get(key).set(cls,{name,color})
+    }
+    return color
+   }
+   function paintRelations(){
+    for(const n of root.querySelectorAll('.mwLink[data-key]')){
+     const roles=selected?.roles.get(n.dataset.key)||new Map();
+     for(const c of (n.dataset.marks||'').split(' '))if(c)n.classList.remove(c);
+     const classes=[...roles.keys()].map(c=>'mw'+c);
+     n.dataset.marks=classes.join(' ');if(classes.length)n.classList.add(...classes);
+     const list=[...roles.values()];
+     if(roles.has('Benefit')&&!roles.has('Need'))list.unshift(...list.splice(list.indexOf(roles.get('Benefit')),1));
+     n.dataset.roles=list.map(v=>v.name).join(' · ');
+     if(n.dataset.originalTitle==null)n.dataset.originalTitle=n.title;
+     n.title=n.dataset.originalTitle+(list.length?' · '+n.dataset.roles:'');
+     n.setAttribute('aria-label',n.title);
+     const pic=n.querySelector('.mwPic');
+     if(!list.length){n.style.removeProperty('--mark');if(pic)pic.style.removeProperty('box-shadow');continue}
+     n.style.setProperty('--mark',list[0].color);
+     if(pic)pic.style.boxShadow=list.map(({color},i)=>'0 0 0 '+(3+i*2)+'px '+color).join(',')
+    }
+   }
+   function locate(kind,id){
+    const key=kind+':'+id;
+    const matches=[...board.querySelectorAll('.mwLink')].filter(n=>n.dataset.key===key);
+    const target=matches.find(n=>n.matches('.mwMain,.mwProducts .mwLink,.mwPair .mwLink,.mwAssigned'))||matches[0];
+    if(!target){notify('Outside this race’s poster');return}
+    target.scrollIntoView({block:'center',inline:'center'});
+    target.animate([{filter:'brightness(1.7)'},{filter:'none'}],{duration:700})
+   }
+   function roleLegend(){
+    selected.roles=new Map();
+    const line=el('div','mwCodes');
+    for(const [ids,name] of [[selected.clients,'Ability users'],[selected.hosts,'Production site']]){
+     if(!ids.size)continue;
+     const tag=el('span','',name+' · '+ids.size);
+     tag.style.setProperty('--mark',register(name,[...ids].map(id=>'unit:'+id)));line.append(tag)
+    }
+    if(line.children.length)info.append(line)
+   }
+   function production(){
+    if(!selected.places.size)return;
+    info.append(el('h4','','Units and production sites'));
+    for(const [id,sites] of selected.places){
+     info.append(link(id,'unit'));
+     for(const {b,why} of sites){
+      const show=btn(why+' · '+lookup(b,'unit').name+' ⌖',()=>locate('unit',b),'mwLocate');
+      show.title='Center the building and keep the ability selected';info.append(show)
+     }
+     if(!sites.length)info.append(el('small','mwNoSite',known.has(id)?'Building using this ability':'No known producer in this race'))
+    }
+   }
    function highlight(id,kind){
+    board.classList.toggle('mwNeutral',neutralLinks);
     for(let b of board.querySelectorAll('.mwLink'))b.classList.toggle('mwActive',b.dataset.key===kind+':'+id);
-    for(let b of board.querySelectorAll('.mwLink'))b.classList.toggle('mwRelated',kind==='unit'&&(b.dataset.hall===id||b.classList.contains('mwMain')&&needs(F(id)).some(i=>b.dataset.key==='unit:'+i)));
+    if(!id){selected=null;paintRelations()}
     const marked=target=>kind==='upgrade'&&phases[branches.get(target)]?.gate===id;
     for(let b of board.querySelectorAll('.mwLink'))b.classList.toggle('mwUnlocked',b.dataset.key.startsWith('unit:')&&marked(b.dataset.key.slice(5)));
-    for(let line of board.querySelectorAll('path[data-from]'))line.classList.toggle('mwLit',kind==='unit'&&(line.dataset.from===id||line.dataset.to===id)||line.dataset.morph==='1'&&marked(line.dataset.to))
+    for(let line of board.querySelectorAll('path[data-from]'))line.classList.toggle('mwLit',!neutralLinks&&(kind==='unit'&&(line.dataset.from===id||line.dataset.to===id)||line.dataset.morph==='1'&&marked(line.dataset.to)))
+    for(const p of board.querySelectorAll('path.mwLit'))p.parentNode.parentNode.append(p.parentNode);
+    updateFilter()
    }
    async function details(id,kind){
-    let token=++active,x=lookup(id,kind);focus=kind+':'+id;highlight(id,kind);
-    info.hidden=false;info.replaceChildren(btn('×',()=>{info.hidden=true;focus='';highlight('','');active++},'mwClose'),el('h3','',x.name||id),el('p','',id+' '+(x.suffix||'')));
-    if(!find(id,kind)){info.append(el('p','',id.startsWith('TWN')?'Town hall tier requirement.':'External or unknown reference.'));return}
+    selected=null;paintRelations();let token=++active,x=lookup(id,kind);focus=kind+':'+id;highlight(id,kind);
+    info.hidden=false;info.scrollTop=0;info.replaceChildren(btn('×',()=>{info.hidden=true;focus='';highlight('','');active++},'mwClose'),el('h3','',x.name||id),el('p','',id+' '+(x.suffix||'')));
+    if(!find(id,kind)){info.append(el('p','',id.startsWith('TWN')?'Town Hall tier requirement.':'External or unknown reference.'));return}
     info.append(btn('Open in Objects ↗',()=>open(id,kind),'mwOpen'));
     function section(name,ids,kind){
      if(!ids?.length)return;
-     info.append(el('h4','',name));
-     for(let i of ids)info.append(link(i,kind==='tech'?(find(i,'upgrade')?'upgrade':'unit'):kind))
+     const items=[...new Set(ids)].map(i=>link(i,kind==='tech'?(find(i,'upgrade')?'upgrade':'unit'):kind));
+     const h=el('h4','mwRoleTitle',name+' · '+items.length);
+     h.style.setProperty('--mark',register(name,items.map(n=>n.dataset.key)));
+     info.append(h,...items)
     }
     try{
      let f=await get(id,kind);if(!live()||token!==active)return;
-     section('Requires',kind==='ability'?f.areq:needs(f),'tech');
+     selected=relationsFor(id,kind,f);roleLegend();section('Requirements',[...selected.req],'tech');production();
      if(kind==='unit'){
+      section('Visual associations',paired(id),'unit');
+      section('Incoming arrow',arrows.filter(a=>a.to===id).map(a=>a.from),'unit');
+      section('Outgoing arrow',arrows.filter(a=>a.from===id).map(a=>a.to),'unit');
       section('Original producer',[...derived].filter(([b,list])=>list.some(c=>c.to===id)).map(([b])=>b),'unit');
       section('Manual link',manual.has(id)?[manual.get(id)]:[...manual].filter(([u,b])=>b===id).map(([u])=>u),'unit');
       section('Unlocked forms',derived.get(id)?.map(c=>c.to),'unit');
@@ -521,18 +739,24 @@ const MWTech=(()=>{
       let branch=phases[branches.get(id)];
       if(branch?.gate)section('Branch research',[branch.gate],'upgrade');
       section('Transforms into',changes.filter(c=>c.from===id).map(c=>c.to),'unit');
-      section('Transformed from',changes.filter(c=>c.to===id).map(c=>c.from),'unit');
+      section('Transforms from',changes.filter(c=>c.to===id).map(c=>c.from),'unit');
       section('Transformation ability',changes.filter(c=>c.from===id).map(c=>c.ability),'ability')
      }
      if(kind==='upgrade')for(let step of phases)if(step.gate===id)section('Branch · '+step.group.name,step.group.items.map(x=>x.id),'unit');
-     if(phases.length)section('Unlocks research',[...research].filter(([key,value])=>needs(value).includes(id)).map(([key])=>key),'upgrade');
-     const relations=[['uupt','Upgrades to','unit','Upgrades from'],['ubui','Builds','unit','Built by'],['utra','Trains','unit','Trained by'],['ures','Researches','upgrade','Researched by'],['useu','Units sold','unit','Sold by'],['usei','Items sold','item','Sold by'],['upgr','Upgrades used','upgrade','Applies to'],['uabi','Abilities','ability','Used by'],['uhab','Hero abilities','ability','Heroes'],['udep','Équivalences','unit','Équivalences']];
+     if(kind==='upgrade'||kind==='ability'){
+      const morphs=changes.filter(c=>kind==='ability'?c.ability===id:c.requires.includes(id));
+      section('Transforms from',morphs.map(c=>c.from),'unit');
+      section('Transforms into',morphs.map(c=>c.to),'unit')
+     }
+     if(kind==='unit'||kind==='upgrade')section('Research unlocked',[...research].filter(([key,value])=>needs(value).includes(id)).map(([key])=>key),'upgrade');
+     const relations=[['uupt','Upgrades to','unit','Upgrades from'],['ubui','Builds','unit','Built by'],['utra','Trains','unit','Trained by'],['ures','Research','upgrade','Researched at'],['useu','Units sold','unit','Sold by'],['usei','Items sold','item','Sold by'],['upgr','Upgrades used','upgrade','Beneficiaries'],['uabi','Abilities','ability','Used by'],['uhab','Hero abilities','ability','Heroes'],['udep','Equivalents','unit','Equivalents']];
      for(let [k,title,type,reverse] of relations){
       section(title,f[k],type);
-      if(kind===type)section(reverse,members.filter(x=>F(x.id)[k]?.includes(id)).map(x=>x.id),'unit')
+      if(kind===type&&kind!=='ability')section(reverse,members.filter(x=>F(x.id)[k]?.includes(id)).map(x=>x.id),'unit')
      }
-     section('Required for',members.filter(x=>x.id!==id&&needs(F(x.id)).includes(id)).map(x=>x.id),'unit')
-    }catch{if(token===active)info.append(el('p','','Entry unavailable'))}
+     if(kind==='unit'||kind==='upgrade')section('Required by',members.filter(x=>x.id!==id&&needs(F(x.id)).includes(id)).map(x=>x.id),'unit')
+     paintRelations()
+    }catch{if(token===active)info.append(el('p','','Object unavailable'))}
    }
    if(phases.length){
     const strip=el('div','mwFlow');
@@ -557,15 +781,11 @@ const MWTech=(()=>{
    const grid=el('div','mwGrid');board.append(grid);
    let rows=new Map;
    const linked=new Set(edges.flatMap(e=>[e.from,e.to]));
-   const spare=[];
-   for(let x of buildings){
-    if(!linked.has(x.id)&&!rank.get(x.id)&&!phases.length){spare.push(x);continue}
-    let n=rank.get(x.id);if(!rows.has(n))rows.set(n,[]);rows.get(n).push(x)
+   for(const x of buildings){
+    const n=!g.k&&!rank.get(x.id)&&!linked.has(x.id)?999:rank.get(x.id)||0;if(!rows.has(n))rows.set(n,[]);rows.get(n).push(x)
    }
    board.classList.toggle('mwCompact',compact);
-   const step=compact?186:254;
-   const cols=Math.max(3,Math.min(compact?9:6,Math.floor(((scroll.clientWidth||1450)-50)/step)));
-   const width=cols*step+48;board.style.width=width+'px';
+   const gap=46,step=(compact?156:224)+gap;
    function card(x){
     let f=F(x.id),node=el('article','mwCard');nodes.set(x.id,node);
     node.append(link(x.id,'unit',true));
@@ -578,7 +798,7 @@ const MWTech=(()=>{
      for(let id of f[field])list.append(link(id,type));node.append(list)
     }
     node.dataset.id=x.id;
-    node.firstChild.title+=' · Drag vertically to change rows';
+    node.firstChild.title+=' · Drag to move · Shift + drag to swap columns';
     const forms=derived.get(x.id)||[];
     if(forms.length){
      node.append(el('div','mwSub','Transformations'));
@@ -599,111 +819,531 @@ const MWTech=(()=>{
     const users=[...manual].filter(([id,b])=>b===x.id);
     if(users.length)node.append(el('div','mwSub','Manual links'));
     for(const [id] of users){
-     const u=link(id);u.classList.add('mwAssigned');u.title+=' · Drag to another building or back to the bottom';node.append(u)
+     const u=link(id);u.classList.add('mwAssigned');u.title+=' · Drag to a building or the bottom drawer';node.append(u)
+    }
+    const relatives=paired(x.id).filter(i=>!absent(i));
+    if(relatives.length){
+     node.append(el('div','mwAssoc','Associated with'));
+     for(const i of relatives)node.append(link(i))
     }
     return node
    }
-   for(const row of rows.values()){
-    const n=Math.max(0,cols-row.length);
-    if(row===rows.get(0))row.push(...spare.splice(0,n))
-   }
-   if(spare.length)rows.set(999,spare);
-   let slots=new Map;
-   for(let [rowRank,items] of [...rows].sort((a,b)=>a[0]-b[0])){
-    const weight=x=>(tiers.has(x.id)?200:0)+(linked.has(x.id)?50:0)+edges.filter(e=>e.from===x.id).reduce((s,e)=>s+(e.up?3:1),0)+(F(x.id).utra||[]).filter(id=>F(id).ubui?.length).length*8;
-    items.sort((a,b)=>weight(b)-weight(a)||sort(a.name,b.name));
-    for(let start=0;start<items.length;start+=cols){
-     let chunk=items.slice(start,start+cols),available=Array.from({length:cols},(_,i)=>i);
-     for(const x of chunk){
-      let parent=edges.find(e=>e.up&&e.to===x.id&&slots.has(e.from))||edges.find(e=>e.to===x.id&&slots.has(e.from));
-      let want=tiers.has(x.id)?Math.floor(cols/2):parent?slots.get(parent.from):Math.floor(cols/2);
-      available.sort((a,b)=>Math.abs(a-want)-Math.abs(b-want));
-      slots.set(x.id,available.shift())
-     }
-     let row=el('div','mwRow');row.dataset.row=rowRank+':'+start/cols;row.style.gridTemplateColumns='repeat('+cols+','+(step-30)+'px)';
-     for(let x of chunk){let node=card(x);node.style.gridColumn=String(slots.get(x.id)+1);node.style.gridRow='1';row.append(node)}grid.append(row)
-    }
-   }
-   const bands=[...grid.children],original=new Map;
-   for(const [id,n] of nodes)original.set(id,n.parentNode.dataset.row);
-   const pending=[];
-   for(const [id,target] of Object.entries(moves)){
-    const n=nodes.get(id),r=bands.find(r=>r.dataset.row===target)||bands.find(r=>r.dataset.row===String(target).split(':')[0]+':0');
-    if(n&&r&&r!==n.parentNode){n.remove();pending.push([n,r])}
-   }
-   for(const [n,r] of pending){
-    const occupied=new Set([...r.children].map(c=>c.style.gridRow+'/'+c.style.gridColumn));
-    const order=Array.from({length:cols},(_,i)=>i+1).sort((a,b)=>Math.abs(a-n.style.gridColumn)-Math.abs(b-n.style.gridColumn));
-    let line=1,col;
-    while(!(col=order.find(i=>!occupied.has(line+'/'+i))))line++;
-    n.style.gridColumn=String(col);n.style.gridRow=String(line);r.append(n)
-   }
-   if(layout)$('.mwBanner').append(btn('Reset layout',()=>edit(null),'mwAuto'));
-   let free=g.items.filter(x=>!known.has(x.id)&&!attached.has(x.id));
-   if(free.length||manual.size){
-    let extra=el('div','mwExtra');extra.append(el('h4','',buildings.length?'No producer · Drag a unit onto a building or return it here':'Units and heroes'));
-    for(let x of free)extra.append(link(x.id));board.append(extra)
-   }
-   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-   svg.innerHTML='<defs>'+['#87d9ff','#dd9657','#ce99ff'].map((color,i)=>'<marker id="mwArr'+i+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path fill="'+color+'" d="M0 0L10 5L0 10Z"/></marker>').join('')+'</defs>';
-   board.prepend(svg);
-   function draw(){
-    svg.querySelectorAll('path[data-from]').forEach(p=>p.remove());
-    const rect=n=>({x:n.offsetLeft,y:n.offsetTop+(n._dy||0),w:n.offsetWidth,h:n.offsetHeight});
-    let boxes=[...nodes.values()].map(rect);
-    edges.forEach(({from,to,up,morph},i)=>{
-     let a=rect(nodes.get(from)),b=rect(nodes.get(to)),x=a.x+a.w/2,y=a.y+a.h,u=b.x+b.w/2,v=b.y;
-     if(!up){x+=x<=u?22:-22;u+=x<=u?-22:22}
-     let bottom=Math.max(...boxes.filter(r=>r.y===a.y).map(r=>r.y+r.h));
-     let lane=(i%5-2)*5,low=bottom+28+lane,high=v-28+lane;
-     let d='M'+x+' '+y+' V'+low+' H'+u+' V'+v;
-     if(v<y||boxes.some(r=>r.y>y&&r.y<v)){
-      let shaft=a.x+a.w/2+step/2+lane;
-      if(x<width/2)shaft=a.x+a.w/2-step/2+lane;
-      if(x===u&&!boxes.some(r=>r.y>y&&r.y<v&&x>=r.x&&x<=r.x+r.w))shaft=x;
-      d='M'+x+' '+y+' V'+low+' H'+shaft+' V'+high+' H'+u+' V'+v
-     }
-     let path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);path.dataset.from=from;path.dataset.to=to;
-     path.setAttribute('stroke',morph?'#ce99ff':up?'#87d9ff':'#dd9657');path.setAttribute('stroke-width',up?'3.5':'2.4');
-     if(morph)path.dataset.morph='1';if(!up&&!morph)path.setAttribute('stroke-dasharray','7 4');
-     path.setAttribute('marker-end','url(#mwArr'+(morph?2:up?0:1)+')');svg.append(path)
+   // Logical rows never depend on viewport width, text size or zoom.
+   const groups7=new Map,original=new Map,slots=new Map;
+   const byWeight=x=>(tiers.has(x.id)?200:0)+(linked.has(x.id)?50:0)+edges.filter(e=>e.from===x.id).reduce((s,e)=>s+(e.up?3:1),0)+(F(x.id).utra||[]).filter(id=>F(id).ubui?.length).length*8;
+   const preferred=new Map;
+   function addRow(k){if(!groups7.has(k))groups7.set(k,[]);return groups7.get(k)}
+   for(const row of Object.values(moves)){const k=parseInt(row,10);if(k>=0&&k<=4&&!rows.has(k))rows.set(k,[])}
+   for(const [rankId,items] of rows){
+    items.sort((a,b)=>byWeight(b)-byWeight(a)||sort(a.name,b.name)||sort(a.id,b.id));
+    items.forEach((b,i)=>{
+     const home=rankId+':'+(rankId===999?Math.floor(i/8):0);original.set(b.id,home);
+     if(absent(b.id))return;
+
+     const saved=!tiers.has(b.id)&&moves[b.id],dest=saved&&rows.has(+saved.split(':')[0])?(saved.startsWith('999:')?saved:saved.split(':')[0]+':0'):home;
+     addRow(dest).push(b)
     })
    }
-   board.ondragstart=e=>e.preventDefault();
+   const ordered=[...groups7.keys()].sort((a,b)=>parseFloat(a)-parseFloat(b)||sort(a,b));
+   const pinned=id=>Number.isInteger(columns[id])&&columns[id]>=0&&columns[id]<5000;
+   const legacyCols=Math.max(3,...ordered.map(k=>groups7.get(k).length),...visibleBuildings.map(x=>pinned(x.id)?columns[x.id]+1:0));
+   const axis=tiers.size>0;
+   const origin=layout?.origin??Math.floor(legacyCols/2);
+   const radius=Math.max(1,...ordered.map(k=>Math.ceil(groups7.get(k).filter(b=>!tiers.has(b.id)).length/2)),...visibleBuildings.map(x=>!tiers.has(x.id)&&pinned(x.id)?Math.abs(columns[x.id]-origin):0));
+   const cols=axis?2*radius+1:legacyCols;
+   if(axis)for(const id of Object.keys(columns)){
+    if(tiers.has(id))delete columns[id];else columns[id]+=radius-origin
+   }
+   const width=cols*step+gap;board.style.width=width+'px';
+   const mid=Math.floor(cols/2);
+   function hint(id){
+    const from=pairs.find(p=>p[0]===id)?.[1];
+    if(!from)return null;
+    if(known.has(from))return from;
+    const hosts=visibleBuildings.filter(b=>F(b.id).utra?.includes(from)||F(b.id).useu?.includes(from)||pins[from]===b.id);
+    const tier=Math.max(0,...(F(from).ureq||[]).map(tierOf));
+    return (hosts.find(b=>tier&&tiers.get(b.id)===tier)||hosts.find(b=>rank.get(b.id)===rank.get(id))||hosts[0])?.id
+   }
+   for(const k of ordered){
+    const items=groups7.get(k),row=el('div','mwRow');row.dataset.row=k;
+    row.style.gridTemplateColumns='repeat('+cols+','+(step-gap)+'px)';row.style.columnGap=gap+'px';
+    const available=Array.from({length:cols},(_,i)=>i);
+    const priority=b=>tiers.has(b.id)?0:pinned(b.id)?1:hint(b.id)?2:3;
+    items.sort((a,b)=>priority(a)-priority(b));
+    for(const x of items){
+     const id=x.id,host=hint(id);
+     if(axis&&!tiers.has(id)&&available.includes(mid))available.splice(available.indexOf(mid),1);
+     if(host)preferred.set(id,host);
+     const incoming=edges.filter(e=>e.to===id&&slots.has(e.from));
+     const parent=incoming.find(e=>e.up)||incoming.find(e=>e.morph)||incoming[0];
+     let want=pinned(id)?columns[id]:tiers.has(id)?mid:slots.get(host)??slots.get(parent?.from)??mid;
+     available.sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||(host?b-a:a-b));
+     const slot=available.shift(),n=card(x);
+     if(tiers.has(id)){n.classList.add('mwAxis');n.querySelector('.mwMain').title+=' · Fixed center column'}slots.set(id,slot);
+     n.style.gridColumn=String(slot+1);n.style.gridRow='1';row.append(n)
+    }
+    grid.append(row)
+   }
+   const bands=[...grid.children];
+   // Bounded local search. Compare logical columns, never pixel sizes.
+   const levelOf=new Map;
+   bands.forEach((row,i)=>{for(const n of row.children)levelOf.set(n.dataset.id,i)});
+   const links=edges.filter(e=>!muted.has(signature(e))).concat(arrows);
+   for(const [to,from] of preferred)if(!muted.has(signature({from:pairs.find(p=>p[0]===to)?.[1],to,source:true})))links.push({from,to,pair:true});
+   const lines=links.filter(e=>slots.has(e.from)&&slots.has(e.to));
+   if(slots.size<=65&&lines.length<=100&&cols<=50){
+    const paths=lines.map(e=>({a:e.from,b:e.to,i:levelOf.get(e.from),j:levelOf.get(e.to),w:e.up?9:e.pair?7:4}));
+    function cost(){
+     let sum=0;
+     for(const p of paths){
+      const x=slots.get(p.a),y=slots.get(p.b);
+      sum+=p.w*Math.abs(x-y);
+      if(p.i===p.j){
+       for(const n of bands[p.i].children){
+        const c=slots.get(n.dataset.id);
+        if((c-x)*(c-y)<0)sum+=28
+       }
+      }else{
+       if(axis&&(x-mid)*(y-mid)<0)sum+=40;
+       for(const q of paths)if(q.i===p.i&&q.j===p.j&&(x-slots.get(q.a))*(y-slots.get(q.b))<0)sum+=18
+      }
+     }
+     return sum
+    }
+    let best=cost();
+    for(let pass=0;pass<4;pass++){
+     let improved=false;
+     for(const row of bands){
+      const cells=new Map([...row.children].map(n=>[slots.get(n.dataset.id),n.dataset.id]));
+      for(const n of row.children){
+       const id=n.dataset.id,src=slots.get(id);
+       if(tiers.has(id)||pinned(id))continue;
+       let dst=src;
+       for(let c=0;c<cols;c++){
+        if(c===src||axis&&c===mid)continue;
+        const other=cells.get(c);
+        if(other&&(pinned(other)||tiers.has(other)))continue;
+        slots.set(id,c);if(other)slots.set(other,src);
+        const score=cost();
+        if(score<best){best=score;dst=c}
+        slots.set(id,src);if(other)slots.set(other,c)
+       }
+       if(dst!==src){
+        const other=cells.get(dst);cells.delete(src);
+        if(other){slots.set(other,src);cells.set(src,other)}
+        slots.set(id,dst);cells.set(dst,id);improved=true
+       }
+      }
+     }
+     if(!improved)break
+    }
+    for(const [id,col] of slots)nodes.get(id).style.gridColumn=String(col+1)
+   }
+   // Use a signed offset so dragging at the left edge can insert a column.
+   function place(id,row,delta,whole){
+    if(tiers.has(id))return;
+    const src=slots.get(id);
+    let dst=Math.max(-1,Math.min(cols,src+delta));
+    if(axis&&dst===mid)dst+=Math.sign(delta)||1;
+    if(whole){
+     if(!delta)return;
+     for(const [other,col] of slots)columns[other]=col===src?dst:col===dst?src:col
+    }else{
+     if(row.dataset.row===original.get(id))delete moves[id];else moves[id]=row.dataset.row;
+     if(delta){
+      // Freeze the destination row so an empty cell stays empty after a move.
+      if(row===nodes.get(id).parentNode){
+       for(const [key,col] of slots)if(!tiers.has(key))columns[key]=col
+      }else for(const n of row.children)if(!tiers.has(n.dataset.id))columns[n.dataset.id]=slots.get(n.dataset.id);
+      const other=[...row.children].find(n=>slots.get(n.dataset.id)===dst&&n.dataset.id!==id);
+      if(other){
+       let free=src;
+       if([...row.children].some(n=>n.dataset.id!==id&&slots.get(n.dataset.id)===src)){
+        const occupied=new Set([...row.children].map(n=>slots.get(n.dataset.id)));
+        free=Array.from({length:cols+2},(_,i)=>i-1).filter(c=>!(axis&&c===mid)&&!occupied.has(c)).sort((a,b)=>Math.abs(a-dst)-Math.abs(b-dst))[0]
+       }
+       columns[other.dataset.id]=free
+      }
+      columns[id]=dst
+     }
+    }
+    if(!axis&&dst<0)for(const [other,col] of slots)columns[other]=(columns[other]??col)+1;
+    commitLayout()
+   }
+   if(layout)$('.mwBanner').append(btn('Reflow',()=>{
+    for(const map of [columns,moves])for(const id of Object.keys(map))delete map[id];
+    commitLayout()
+   },'mwAuto'),btn('Auto layout',()=>edit(null),'mwAuto'));
+   edges=edges.filter(e=>nodes.has(e.from)&&nodes.has(e.to));
+   const free=g.items.filter(x=>!known.has(x.id)&&!attached.has(x.id));
+   const drawer=el('div','mwDock'),extra=el('div','mwExtra'),toggle=btn('',()=>showDrawer(!drawerOpen),'mwHandle');
+   const stored=buildings.filter(b=>owner(b.id)),excluded=buildings.filter(b=>hidden.has(b.id));
+   const count=stored.length+free.length;
+   function showDrawer(open){
+    drawerOpen=open;extra.hidden=!open;
+    toggle.textContent=open?'▼':'▲';toggle.setAttribute('aria-expanded',String(open));
+    toggle.title=(open?'Close':'Open')+' · No producer ('+count+')';
+    toggle.setAttribute('aria-label',toggle.title)
+   }
+   drawer.append(toggle,extra);root.append(drawer);showDrawer(drawerOpen);
+   let heading=el('h4','','No producer · '+count);
+   heading.append(el('span','','Drop a building here or drag it back to a row.'));
+   extra.append(heading);
+   for(const x of stored){
+    let b=link(x.id);b.classList.add('mwStored');
+    const key=owner(x.id),size=parked[key].length;
+    b.title+=' · Drag to restore '+(size>1?'the branch':'the building');
+    if(size>1)b.append(el('small','',key===x.id?'×'+size:'↳ '+lookup(key,'unit').name));
+    extra.append(b)
+   }
+   for(const x of free)extra.append(link(x.id));
+   if(excluded.length){
+    const box=el('details','mwHidden');box.append(el('summary','','Removed from tree · '+excluded.length));
+    for(const x of excluded){
+     if(!removed[x.id]&&Object.values(removed).some(ids=>ids.includes(x.id)))continue;
+     const ids=removed[x.id]||[x.id];
+     box.append(btn('Restore · '+x.name+' ('+x.id+')'+(ids.length>1?' ×'+ids.length:''),()=>{
+      ids.forEach(id=>hidden.delete(id));delete removed[x.id];commitLayout()
+     },'mwAuto'))
+    }
+    extra.append(box)
+   }
+   function checklist(){
+    const profile=draft(),dlg=el('dialog','mwPopup mwReview'),entries=new Map;
+    const name=id=>(find(id)?.name||find(id,'upgrade')?.name||id)+' ['+id+']';
+    function describe(data){
+     const result=new Map;
+     for(const row of data){
+      const layout=row.k.startsWith('@layout:');
+      const group=layout?JSON.parse(row.k.slice(8)).filter(Boolean).join(' + '):row.k;
+      const add=(text,id,tip='')=>result.set(JSON.stringify([row.k,text]),{group:group||misc,text,id,tip});
+      if(!layout)continue;
+      for(const [id,b] of Object.entries(row.units||{}))add(name(id)+' linked to '+name(b),b,'Check Units Trained (utra) on '+name(b)+' and check for transformations.');
+      for(const {from,to} of row.arrows||[])add('Added arrow · '+name(from)+' → '+name(to),to,'Check whether this arrow indicates a requirement, an upgrade or a visual cue.');
+     }
+     return result
+    }
+    const before=describe(profile.base),after=describe(records());
+    const decisions=profile.review??=new Map;
+    for(const [k,v] of after)entries.set(k,{...v,state:before.has(k)?'Saved':'Pending'});
+    for(const [k,v] of before)if(!after.has(k))entries.set('-'+k,{...v,state:'Removed since last save',tip:''});
+    root.append(dlg);dlg.onclose=()=>dlg.remove();dlg.onkeydown=e=>e.stopPropagation();
+    dlg.append(btn('Close',()=>dlg.close(),'mwClose'),el('h3','','Checklist · All races'),
+     el('p','','Review manually assigned units and added arrows. Layout changes are excluded. Review status lasts for this session. The map stays unchanged.'));
+    if(!entries.size)dlg.append(el('p','','No manual links to review.'));
+    for(const [k,v] of entries){
+     const box=el('div','mwReviewRow'),choice=el('select');
+     box.append(el('small','',v.group+' · '+v.state),el('div','',v.text));
+     if(v.tip)box.append(el('p','',v.tip));
+     for(const t of ['Review','To do','Done','Ignore'])choice.add(new Option(t,t));
+     choice.value=decisions.get(k)||'Review';choice.onchange=()=>decisions.set(k,choice.value);
+     choice.setAttribute('aria-label',v.text);box.append(choice);
+     if(v.id&&find(v.id))box.append(btn('Open in Objects ↗',()=>{dlg.close();open(v.id,'unit')},'mwAuto'));
+     dlg.append(box)
+    }
+    dlg.showModal()
+   }
+   $('.mwBanner').append(btn('Checklist',checklist,'mwAuto'));
+   function menu(id,x,y,choose=false){
+    const obj=lookup(id,'unit'),dlg=el('dialog','mwPopup');
+    root.append(dlg);dlg.onclose=()=>dlg.remove();
+    dlg.addEventListener('keydown',a=>a.stopPropagation());
+    dlg.onclick=a=>{if(a.target===dlg){const r=dlg.getBoundingClientRect();if(a.clientX<r.left||a.clientX>r.right||a.clientY<r.top||a.clientY>r.bottom)dlg.close()}};
+    function action(text,fn){return btn(text,()=>{dlg.close();fn()},'mwAction')}
+    dlg.append(el('h3','',obj.name+' · '+id));
+    const key=owner(id);
+    if(['create','remove','restore'].includes(choose)){
+     const list=el('div','mwChoices'),input=el('input');
+     input.placeholder='Name or ID…';
+     const name=i=>lookup(i,'unit').name+' ('+i+')';
+     const links=[...edges,...arrows,...anchors].filter(a=>a.from===id||a.to===id||a.source?.closest('.mwCard')?.dataset.id===id);
+     const choices=choose==='create'?[...nodes.keys()].filter(to=>to!==id&&!links.some(a=>a.from===id&&a.to===to)).map(to=>({from:id,to,custom:true})):links.filter(a=>muted.has(signature(a))===(choose==='restore'));
+     dlg.append(el('h4','',choose==='create'?'New arrow to…':choose==='remove'?'Hide from view':'Show in view'),input,list);
+     function refresh(){
+      list.replaceChildren();
+      for(const a of choices){
+       const type=a.custom?'Manual':a.source?'Association':a.up?'Upgrade':a.morph?'Transformation':'Requirements';
+       const text=choose==='create'?name(a.to):type+' · '+name(a.from)+' → '+name(a.to);
+       if(!norm(text).includes(norm(input.value.trim())))continue;
+       const item=action(text,()=>{
+        if(choose==='create')arrows.push(a);
+        else if(choose==='restore')muted.delete(signature(a));
+        else if(a.custom)arrows.splice(arrows.indexOf(a),1);
+        else muted.add(signature(a));
+        commitLayout()
+       });
+       item.dataset.to=a.to;item.dataset.from=a.from;list.append(item)
+      }
+      if(!list.children.length)list.append(el('p','','No arrows available'));
+      list.scrollTop=0
+     }
+     input.oninput=refresh;refresh()
+    }else if(choose){
+
+     const input=el('input'),list=el('div','mwChoices');
+     input.placeholder='Name or ID…';input.setAttribute('aria-label',input.placeholder);
+     const builders=new Set(members.filter(t=>F(t.id).ubui?.includes(id)).map(t=>t.id));
+     const skip=new Set([id,...(derived.get(id)||[]).map(c=>c.to),...paired(id),...originalEdges.flatMap(e=>e.from===id?[e.to]:e.to===id?[e.from]:[]),...F(id).utra||[],...F(id).useu||[],...F(id).ubui||[],...[...manual].filter(([u,b])=>b===id).map(([u])=>u)]);
+     const candidates=[...new Map([...members,...lists.shown('unit')||[]].map(t=>[t.id,t])).values()].filter(t=>!skip.has(t.id)&&!absent(t.id)&&!F(t.id).utra?.includes(id)&&!F(t.id).useu?.includes(id));
+     const score=t=>builders.has(t.id)?0:byId.has(t.id)?1:2;
+     candidates.sort((a,b)=>score(a)-score(b)||sort(a.name,b.name));
+     function update(){
+      list.replaceChildren();let last=-1;
+      for(const t of candidates){
+       if(!norm([t.name,t.id,t.suffix].join(' ')).includes(norm(input.value.trim())))continue;
+       if(last!==score(t)){last=score(t);list.append(el('h4','',['Suggested builder','In this tree','Other units and buildings'][last]))}
+       const item=action(t.name+' '+(t.suffix||'')+' · '+t.id,()=>{pairs.push([id,t.id]);if(key)delete parked[key];commitLayout()});
+       item.dataset.id=t.id;item.prepend(picture(t));list.append(item)
+      }
+      if(!list.children.length)list.append(el('p','','No results'));list.scrollTop=0
+     }
+     input.oninput=update;dlg.append(input,list);update()
+    }else{
+     dlg.append(action('Associate with…',()=>menu(id,x,y,true)));
+     if(!key){
+      for(const [text,op] of [['Create arrow','create'],['Remove arrow','remove'],['Restore arrow','restore']]){
+       if(op==='restore'&&!muted.size)continue;
+       dlg.append(action(text,()=>menu(id,x,y,op)))
+      }
+     }
+     for(const other of paired(id))dlg.append(action('Unlink · '+lookup(other,'unit').name+' ('+other+')',()=>{muted.delete(signature({from:id,to:other,source:true}));muted.delete(signature({from:other,to:id,source:true}));pairs.splice(pairs.findIndex(p=>p.includes(id)&&p.includes(other)),1);commitLayout()}));
+     if(key)dlg.append(action(parked[key].length>1?'Restore the branch':'Restore the building',()=>restore(id)));
+     else {
+      const n=branch(id).length;
+      dlg.append(action('Move to No producer'+(n>1?' · '+n+' buildings':''),()=>park(id)))
+     }
+     const remove=action('Remove from tree',()=>exclude(id));remove.title=subtree(id).map(k=>lookup(k,'unit').name).join(' · ');remove.classList.add('mwRemove');dlg.append(remove)
+    }
+    dlg.append(action('Close',()=>{}));dlg.showModal();
+    const r=dlg.getBoundingClientRect();
+    dlg.style.left=Math.max(6,Math.min(x,innerWidth-r.width-8))+'px';
+    dlg.style.top=Math.max(6,Math.min(y,innerHeight-r.height-8))+'px'
+   }
+   root.oncontextmenu=e=>{
+    const b=e.target.closest('.mwCard,.mwStored');if(!b||busy)return;
+    e.preventDefault();e.stopPropagation();menu(b.dataset.id||b.dataset.key.slice(5),e.clientX,e.clientY)
+   };
+   // Route an association from its actual card or a visible occurrence of the unit.
+   const anchors=[];
+   for(const [to,from] of pairs){
+    if(!nodes.has(to)||absent(from))continue;
+    const target=nodes.get(to);
+    const candidates=nodes.has(from)?[nodes.get(from)]:[...grid.querySelectorAll('.mwProducts .mwLink,.mwPair .mwLink,.mwAssigned')].filter(n=>n.dataset.key==='unit:'+from&&n.closest('.mwCard')!==target);
+    const distance=n=>n.closest('.mwCard').dataset.id===preferred.get(to)?-1:Math.abs(bands.indexOf(n.closest('.mwCard').parentNode)-bands.indexOf(target.parentNode));
+    const source=candidates.sort((a,b)=>distance(a)-distance(b))[0];
+    if(source)anchors.push({from,to,source,target})
+   }
+   if(anchors.length)$('.mwLegend').append(el('span','mwAssocLegend','┄┄▶ Association'));
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   const colors=['#87d9ff','#dd9657','#ce99ff','#66e4ce','#ff91bc'];svg.innerHTML='<defs>'+colors.map((color,i)=>'<marker id="mwArr'+i+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path fill="'+color+'" d="M0 0L10 5L0 10Z"/></marker>').join('')+'</defs>';
+   board.prepend(svg);
+   const routes=[...edges,...anchors,...arrows].filter(e=>!muted.has(signature(e))&&nodes.has(e.to)&&(e.source||nodes.has(e.from)));
+   if(routes.some(e=>e.custom))$('.mwLegend').append(el('span','mwCustom','━━▶ Manual'));
+   const only=btn('Isolate links',()=>{isolate=!isolate;neutralLinks=!isolate;const [kind,id]=focus.split(':');highlight(id,kind)},'mwAuto');
+   function updateFilter(){
+    board.classList.toggle('mwOnly',isolate&&!!board.querySelector('.mwLit'));
+    only.textContent=isolate?'All links':'Isolate links';
+    only.setAttribute('aria-pressed',String(isolate))
+   }
+   only.title='Select an object to isolate its arrows';
+   $('.mwLegend').append(only);
+   const tracks=new Map(),shafts=new Map(),ports=new Map();
+   function reserve(pool,k,x1,x2,margin){
+    if(!pool.has(k))pool.set(k,[]);
+    const lanes=pool.get(k),lo=Math.min(x1,x2),hi=Math.max(x1,x2);
+    let i=lanes.findIndex(lane=>lane.every(([a,b])=>hi+margin<a||lo>b+margin));
+    if(i<0){i=lanes.length;lanes.push([])}
+    lanes[i].push([lo,hi]);return i
+   }
+   for(const e of routes){
+    e.a=e.source?.closest('.mwCard')||nodes.get(e.from);e.b=nodes.get(e.to);
+    e.i=bands.indexOf(e.a.parentNode);e.j=bands.indexOf(e.b.parentNode);
+    e.c=slots.get(e.a.dataset.id);e.d=slots.get(e.to);
+    e.side=e.c<=e.d?1:-1;
+    e.unit=e.source&&e.source!==e.a;
+    e.direct=e.i===e.j&&![...bands[e.i].children].some(n=>{
+     const x=slots.get(n.dataset.id);return (x-e.c)*(x-e.d)<0
+    });
+    e.down=e.j>e.i;
+    e.start=e.down?e.i+1:e.i;e.finish=e.down?e.j:e.j+1;
+    if(e.i===e.j)e.finish=e.start;
+    if(!e.direct){
+     for(const key of [e.from+'/out',e.to+'/in']){
+      if(!ports.has(key))ports.set(key,[]);
+      ports.get(key).push(e)
+     }
+     if(e.start!==e.finish||e.unit||e.i===e.j){
+      e.channel=e.c+e.side*.5;
+      e.rail=reserve(shafts,e.channel,e.i,e.j,0)
+     }
+    }
+   }
+   const axes=new Set();
+   for(const e of [...routes].sort((a,b)=>Number(!!b.up)-Number(!!a.up))){
+    if(e.unit||e.c!==e.d||e.i===e.j)continue;
+    if(bands.slice(Math.min(e.i,e.j)+1,Math.max(e.i,e.j)).some(row=>[...row.children].some(n=>slots.get(n.dataset.id)===e.c)))continue;
+    const a=e.from+'/out',b=e.to+'/in';
+    if(axes.has(a)||axes.has(b))continue;
+    axes.add(a);axes.add(b);e.straight=true
+   }
+   // A track is a horizontal segment in a gap. Each end either enters
+   // from above or from below. Order segments before assigning heights.
+   const gaps=new Map();
+   function segment(e,key,k,x,y,topX,topY){
+    if(!gaps.has(k))gaps.set(k,[]);
+    const lo=Math.min(x,y),hi=Math.max(x,y);
+    gaps.get(k).push({e,key,lo,hi,x,y,topX,topY})
+   }
+   for(const e of routes){
+    if(e.direct)continue;
+    e.exit=port(e,e.from+'/out');e.entry=port(e,e.to+'/in');
+    const count=shafts.get(e.channel)?.length||1;
+    e.shift=((e.rail||0)-(count-1)/2)*Math.min(9,(gap-14)/count);
+    const x=e.c*step+e.exit,y=e.d*step+e.entry;
+    const rail=e.channel*step+e.side*e.shift;
+    if(e.straight){e.last=0;continue}
+    const split=e.start!==e.finish&&!e.unit;
+    if(split)segment(e,'first',e.start,x,rail,e.down,!e.down);
+    segment(e,'last',e.finish,e.channel==null?x:rail,y,e.down,!e.down&&e.i!==e.j)
+   }
+   // Number of intersections if a is placed above b. Count both the
+   // downward legs of a through b and the upward legs of b through a.
+   function costs(a,b){
+    const hits=(x,s)=>x>=s.lo-5&&x<=s.hi+5?1:0;
+    return (!a.topX?hits(a.x,b):0)+(!a.topY?hits(a.y,b):0)+
+           (b.topX?hits(b.x,a):0)+(b.topY?hits(b.y,a):0)
+   }
+   for(const [k,list] of gaps){
+    const ordered=[];
+    list.sort((a,b)=>a.lo-b.lo||a.hi-b.hi||signature(a.e).localeCompare(signature(b.e)));
+    function insert(s,at){
+     let best=at,score=0,min=0;
+     for(let i=at-1;i>=0;i--){
+      const t=ordered[i];score+=costs(s,t)-costs(t,s);
+      if(score<min){min=score;best=i}
+     }
+     score=0;
+     for(let i=at;i<ordered.length;i++){
+      const t=ordered[i];score+=costs(t,s)-costs(s,t);
+      if(score<min){min=score;best=i+1}
+     }
+     ordered.splice(best,0,s);return best!==at
+    }
+    for(const s of list)insert(s,ordered.length);
+    for(let pass=0;pass<3;pass++){
+     let changed=false;
+     for(const s of list){
+      const at=ordered.indexOf(s);ordered.splice(at,1);
+      if(insert(s,at))changed=true
+     }
+     if(!changed)break
+    }
+    // Disjoint spans share a track. Keep the chosen order for overlaps.
+    const lanes=[];
+    for(const s of ordered){
+     let i=lanes.length;
+     while(i&&lanes[i-1].every(t=>s.hi+10<t.lo||s.lo>t.hi+10))i--;
+     (lanes[i]??=[]).push(s);s.e[s.key]=i
+    }
+    tracks.set(k,lanes)
+   }
+   function space(k){return Math.max(70,50+(tracks.get(k)?.length||0)*13)}
+   grid.style.gap='0';
+   bands.forEach((r,i)=>{if(i)r.style.marginTop=space(i)+'px'});
+   board.style.paddingTop=space(0)+'px';board.style.paddingBottom=space(bands.length)+'px';
+   function port(e,key){
+    const peers=ports.get(key);
+    const out=key.endsWith('/out');
+    peers.sort((a,b)=>out?a.d-b.d:a.c-b.c);
+    // Reserve the same centre port at both ends of a clear vertical link.
+    const trunk=t=>t.straight;
+    if(trunk(e))return 0;
+    if(peers.some(trunk)){
+     const offset=t=>out?t.d-t.c:t.c-t.d;
+     const side=offset(e)<0?-1:1;
+     const same=peers.filter(t=>!trunk(t)&&(offset(t)<0?-1:1)===side);
+     return side*(side<0?same.length-same.indexOf(e):same.indexOf(e)+1)*Math.min(23,60/same.length)
+    }
+    return (peers.indexOf(e)-(peers.length-1)/2)*Math.min(23,124/Math.max(1,peers.length-1))
+   }
+   function draw(){
+    svg.querySelectorAll('g').forEach(p=>p.remove());
+    const rect=n=>({x:n.offsetLeft+(n._dx||0),y:n.offsetTop+(n._dy||0),w:n.offsetWidth,h:n.offsetHeight});
+    const lane=(k,i)=> (bands[k]?.offsetTop??board.offsetHeight)-space(k)/2+(i-((tracks.get(k)?.length||1)-1)/2)*13;
+    for(const e of routes){
+     const a=rect(e.a),b=rect(e.b),right=e.side===1;
+     const sx=a.x+(right?a.w:0),sy=a.y+(e.unit?(e.source.getBoundingClientRect().top-e.a.getBoundingClientRect().top)*100/zoom+e.source.offsetHeight/2:a.h/2);
+     let d;
+     if(e.direct){
+      const tx=b.x+(right?0:b.w),ty=b.y+Math.max(20,Math.min(b.h-20,sy-b.y));
+      d='M'+sx+' '+sy+(sy===ty?'':' H'+((sx+tx)/2)+' V'+ty)+' H'+tx
+     }else{
+      const x=a.x+a.w/2+e.exit,u=b.x+b.w/2+e.entry;
+      const v=b.y+(e.down||e.i===e.j?0:b.h),y=a.y+(e.down?a.h:0);
+      const h=lane(e.finish,e.last);
+      const rail=sx+e.side*(gap/2+e.shift);
+      d=(e.unit||e.i===e.j)?'M'+sx+' '+sy+' H'+rail:'M'+x+' '+y;
+      if(e.first!=null)d+=' V'+lane(e.start,e.first)+' H'+rail;
+      if(e.straight&&Math.abs(x-u)<1)d='M'+x+' '+y+' V'+v;else d+=' V'+h+' H'+u+' V'+v
+     }
+     const type=e.custom?4:e.source?3:e.morph?2:e.up?0:1;
+     const group=document.createElementNS(svg.namespaceURI,'g'),path=document.createElementNS(svg.namespaceURI,'path');
+     path.setAttribute('d',d);
+     const border=path.cloneNode();border.setAttribute('stroke','#0d141e');border.setAttribute('stroke-width','8');border.classList.add('mwUnder');
+     path.dataset.from=e.from;path.dataset.to=e.to;
+     if(e.source)path.dataset.association='1';if(e.morph)path.dataset.morph='1';if(e.custom)path.dataset.custom='1';
+     path.style.setProperty('--line',colors[type]);path.setAttribute('stroke',colors[type]);path.setAttribute('stroke-width',e.up?'3.2':'2.6');
+     if(type===1||type===3)path.setAttribute('stroke-dasharray',type===1?'7 4':'3 4');
+     path.setAttribute('marker-end','url(#mwArr'+type+')');group.append(border,path);svg.append(group)
+    }
+    if(focus)highlight(...focus.split(':').reverse())
+   }
+   board.ondragstart=drawer.ondragstart=e=>e.preventDefault();
    let busy=false;
-   board.onpointerdown=e=>{
+   board.onpointerdown=drawer.onpointerdown=e=>{
     const handle=e.target.closest('.mwMain,.mwAssigned,.mwExtra .mwLink');
     if(!handle||busy||e.button!==0||!e.isPrimary)return;
     const card=handle.matches('.mwMain')?handle.closest('.mwCard'):null,id=handle.dataset.key.slice(5);
+    if(card&&tiers.has(id))return;
+    const returning=handle.matches(".mwStored");
     let x=e.clientX,y=e.clientY,target,ghost,frame,drag=false,done=false;
-    const sy=scroll.scrollTop;
+    const sy=scroll.scrollTop,sx=scroll.scrollLeft;
     busy=true;handle.setPointerCapture(e.pointerId);
     function paint(){
      const box=scroll.getBoundingClientRect();
      const inside=x>=box.left&&x<box.right&&y>=box.top&&y<box.bottom;
      target?.classList.remove('mwDrop');target=null;
-     if(inside){
+     const dock=drawer.getBoundingClientRect();
+     if(!returning&&((y>=dock.top&&y<=dock.bottom&&x>=dock.left&&x<=dock.right)||toggle.contains(document.elementFromPoint(x,y)))){
+      target=drawer
+     }else if(inside){
       if(y<box.top+65)scroll.scrollTop-=14;
       else if(y>box.bottom-65)scroll.scrollTop+=14;
-      if(!card){
+      if(card||!returning){
        if(x<box.left+50)scroll.scrollLeft-=12;
        else if(x>box.right-50)scroll.scrollLeft+=12;
+      }
+      if(!card&&!returning){
        target=document.elementFromPoint(x,y)?.closest('.mwCard,.mwExtra');
        if(!board.contains(target))target=null
       }else{
        let dist=Infinity;
        for(const row of bands){
+        if(row.hidden)continue;
         const r=row.getBoundingClientRect(),d=Math.max(r.top-y,y-r.bottom,0);
         if(d<dist&&d<55){dist=d;target=row}
        }
       }
      }
+     if(inside&&returning&&!target)target=scroll;
      target?.classList.add('mwDrop');
      if(card){
       const dy=(y-e.clientY+scroll.scrollTop-sy)*100/zoom;
-      if(card._dy===dy)return;
+      const dx=(x-e.clientX+scroll.scrollLeft-sx)*100/zoom;
+      if(card._dy===dy&&card._dx===dx)return;
+      card._dx=dx;
       card._dy=dy;
-      card.style.transform='translateY('+card._dy+'px)';draw()
+      card.style.transform='translate('+dx+'px,'+dy+'px)';draw()
      }else{
       ghost.style.left=Math.min(innerWidth-250,x+13)+'px';ghost.style.top=Math.min(innerHeight-55,y+12)+'px'
      }
@@ -715,7 +1355,7 @@ const MWTech=(()=>{
     function move(a){
      if(a.pointerId!==e.pointerId)return;
      x=a.clientX;y=a.clientY;
-     if(!drag&&(card?Math.abs(y-e.clientY):Math.hypot(x-e.clientX,y-e.clientY))>=5){
+     if(!drag&&(Math.hypot(x-e.clientX,y-e.clientY))>=5){
       drag=true;
       if(card)card.classList.add('mwDragging');
       else{ghost=el('div','mwGhost',handle.getAttribute('aria-label'));document.body.append(ghost)}
@@ -737,29 +1377,54 @@ const MWTech=(()=>{
      handle.addEventListener('click',block,true);setTimeout(()=>handle.removeEventListener('click',block,true),50);
      ghost?.remove();target?.classList.remove('mwDrop');
      if(card){
-      card.style.transform='';card._dy=0;card.classList.remove('mwDragging');draw();if(focus)highlight(...focus.split(':'));
-      if(apply&&target&&target!==card.parentNode)edit(moves,id,target.dataset.row===original.get(id)?null:target.dataset.row)
-     }else if(apply&&target&&target.dataset.id!==manual.get(id))edit(pins,id,target.dataset.id)
+      const delta=Math.round((card._dx||0)/step);card.style.transform='';card._dy=0;card._dx=0;card.classList.remove('mwDragging');draw();if(focus)highlight(...focus.split(':').reverse());
+      if(apply&&target===drawer)park(id);
+      else if(apply&&target&&(target!==card.parentNode||delta))place(id,target,delta,e.shiftKey)
+     }else if(returning){if(apply&&target)restore(id,target.dataset.row)}
+     else if(apply&&target&&target.dataset.id!==manual.get(id))edit(pins,id,target.dataset.id)
     }
     window.addEventListener('keydown',escape,true);
     handle.onpointermove=move;handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=end
    };
+   scroll.addEventListener('wheel',e=>{
+    if(!e.ctrlKey)return;
+    e.preventDefault();e.stopPropagation();
+    if(busy||pan||!e.deltaY)return;
+    const before=board.getBoundingClientRect(),old=zoom;
+    resizeTree(zoom-10*Math.sign(e.deltaY));
+    const after=board.getBoundingClientRect();
+    scroll.scrollBy(after.left-e.clientX+(e.clientX-before.left)*zoom/old,after.top-e.clientY+(e.clientY-before.top)*zoom/old)
+   },{passive:false,capture:true});
+   let pan=null;
+   scroll.addEventListener('pointerdown',e=>{
+    if(!e.ctrlKey||e.button!==0||!e.isPrimary||busy)return;
+    e.preventDefault();e.stopPropagation();
+    pan={id:e.pointerId,x:e.clientX+scroll.scrollLeft,y:e.clientY+scroll.scrollTop};
+    scroll.setPointerCapture(e.pointerId);scroll.classList.add('mwPanning')
+   },true);
+   scroll.onpointermove=e=>{
+    if(pan?.id===e.pointerId)scroll.scrollTo(pan.x-e.clientX,pan.y-e.clientY)
+   };
+   scroll.onpointerup=scroll.onpointercancel=scroll.onlostpointercapture=e=>{
+    if(pan?.id===e.pointerId){pan=null;scroll.classList.remove('mwPanning')}
+   };
    function scale(){let z=zoom/100;board.style.transform='scale('+z+')';size.style.width=width*z+'px';size.style.height=board.offsetHeight*z+'px'}
    function searchFor(next){
     const text=norm(search.trim()),matches=[];
-    for(let b of board.querySelectorAll('.mwLink')){
+    for(let b of root.querySelectorAll('.mwBoard .mwLink,.mwExtra .mwLink')){
      const match=text&&b.dataset.search.includes(text);b.classList.toggle('mwHit',!!match);if(match)matches.push(b)
     }
     hit=next?(hit+1)%Math.max(matches.length,1):0;
-    note.textContent=text?(matches.length?hit+1+' / '+matches.length:'No matches'):summary;
+    note.textContent=text?(matches.length?hit+1+' / '+matches.length:'No results'):summary;
+    if(matches[hit]?.closest('.mwExtra'))showDrawer(true);
     matches[hit]?.scrollIntoView({block:'center',inline:'center'})
    }
    draw();scale();view={scale,find:searchFor};
-   let [left,y]=position.get(g.k)||[0,0];scroll.scrollTo(left,y);
-   scroll.onscroll=()=>position.set(g.k,[scroll.scrollLeft,scroll.scrollTop]);
+   let [left,y,oldWidth=width]=position.get(g.k)||[Math.max(0,(width*zoom/100-scroll.clientWidth)/2),0];scroll.scrollTo(left+(width-oldWidth)*zoom/200,y);
+   scroll.onscroll=()=>position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width]);
    if(search)searchFor(false);
    if(focus){let [kind,id]=focus.split(':');details(id,kind)}
-   root.onkeydown=e=>{if(e.key==='Escape'&&!info.hidden){e.stopPropagation();info.querySelector('button').click()}};
+   root.onkeydown=e=>{if(e.target.closest('.mwPopup'))return;if(e.key==='Escape'&&!info.hidden){e.stopPropagation();info.querySelector('button').click()}};
    document.fonts.ready.then(()=>{if(live()){draw();scale();if(focus){let [kind,id]=focus.split(':');highlight(id,kind)}}})
   }
   return {page:{id:'showTechTree',name:'Tech Tree',short:'Tech Tree',icon:treeIcon,toolbar:pi(top,{}),stage:pi(stage,{})},commands:[]}

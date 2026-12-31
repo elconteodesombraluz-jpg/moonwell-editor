@@ -1,10 +1,10 @@
-"""Rebuild the TEST7 desktop assembly with the English extensions."""
+"""Rebuild the Moonwell 0.4.0 Win7 host and English extensions."""
 from pathlib import Path
 import argparse, subprocess, shutil
 parser = argparse.ArgumentParser()
-parser.add_argument("csc", type=Path, help="Roslyn 5.0 csc.dll")
+parser.add_argument("csc", type=Path, help="Roslyn 4.14 csc.dll")
 parser.add_argument("--dotnet", default=shutil.which("dotnet") or "dotnet")
-parser.add_argument("stock", type=Path, help="Clean MoonwellEditor 0.3.1 x64 directory")
+parser.add_argument("stock", type=Path, help="Clean MoonwellEditor 0.4.0 x64 directory")
 parser.add_argument("runtime", type=Path, help="Extracted Windows Desktop Runtime x64")
 parser.add_argument("sdk", type=Path, help="Directory with WebView2 1.0.1518.46 DLLs and notices")
 parser.add_argument("destination", type=Path, help="New directory")
@@ -15,10 +15,10 @@ app = args.destination.resolve()
 stock = args.stock.resolve()
 if app.exists() or stock in app.parents or args.runtime.resolve() in app.parents or here in app.parents:
     raise SystemExit("Use a new folder outside the input folders.")
-asset = 'assets/index-DCal6SU8.js'
-for name,digest in [(asset,'ef4dcbecb3582e9793d095306e584e0cf46db5d9feb88de82c2d864cb3860df9'),('index.html','5cad2e9ef1e8a9237ba5e5c7d9a0dca7e0155e8af7633a3dd523fbd96e2b1d6a')]:
+asset = 'assets/index-dLi10bil.js'
+for name,digest in [(asset,'22b15f4d4443eea016f6d6b5fa2b519eabbeacbe42959ced5818550121f2235f'),('index.html','9b1da10574ece396b668b72708d06d79af5f2d2737370634b28c9249960cd9cf')]:
     if hashlib.sha256((stock/'wwwroot'/name).read_bytes()).hexdigest()!=digest:
-        raise SystemExit('Expected the original Windows x64 release of Moonwell Editor 0.3.1')
+        raise SystemExit('Expected the original Windows x64 release of Moonwell Editor 0.4.0')
 app.mkdir(parents=True)
 for path in stock.iterdir():
     if path.suffix.lower() in ('.dll','.txt','.exe') and path.name not in ('MoonwellEditor.dll','Smoke.dll','bench.dll'):
@@ -55,35 +55,5 @@ rsp.unlink()
 web = app / 'wwwroot'
 js = (web/asset).read_text(encoding='utf-8')
 html = (web/'index.html').read_text(encoding='utf-8')
-start = js.index('vi=class{')
-end = js.index(';function yi(e)',start)
-js = js[:start]+'''vi=class{active=0;queue=[];async read(path,use,{signal,turn}={}){
-if(this.active>=12)await new Promise(ok=>this.queue[turn==='later'?'push':'unshift'](ok));else this.active++;
-try{const r=await fetch('https://game.moonwelleditor'+path,{signal});return r.ok?use(new Uint8Array(await r.arrayBuffer())):null}
-finally{if(this.queue.length)this.queue.shift()();else this.active--}
-}}'''+js[end:]
-# Keep on-demand compilation in Kg, skip speculative compilation in Wg.
-js = js.replace('function Wg(e,t){for(let n of Bg)Ug(e,n,t)}','function Wg(e,t){}')
-for scene,mode in [('a','n'),('i','e.mode')]:
-    call = 'let '+scene+'=await n7.scene({mode:'+mode+'});'
-    js = js.replace(call,'window.chrome?.webview?.postMessage("MW7|Requested mode: "+'+mode+');'+call+
-                    'window.chrome?.webview?.postMessage("MW7|Effective mode: "+'+scene+'.mode);')
-html = html.replace('<head>','<head><script src="./win7.js?v=7"></script>').replace(asset,asset+'?v=7')
-
-for name in ['win7.js','reading.js']:
-    shutil.copy(here/name,web)
-html=html.replace('</head>','<script defer src="./reading.js"></script></head>')
-for f,r in [
-('function gse(e){',(here/'tech.js').read_text(encoding='utf-8')+'\nfunction gse(e){'),
-('PX(e,t),G1(e)','PX(e,t),MWTech.subject(e,t),G1(e)'),
-('function ml(e,t){','function ml(e,t){if(t.mwFolder)return MWTech.keys(t);'),
-('function hl(e,t,n,r){','function hl(e,t,n,r){if(e[0]?.mwFolder)return MWTech.lines(e,n.trim().toLowerCase(),r);'),
-('W(()=>G(a).shown(n().kind))','W(()=>MWTech.rows(G(a).shown(n().kind),n().kind))'),
-('var _=KY(),v=K(_),b=K(v);Dt(b),X(v);','var _=KY(),v=K(_),b=K(v);Dt(b),X(v);MWTech.switcher(v,n);')]:
- if js.count(f)!=1: raise RuntimeError(f)
- js=js.replace(f,r)
-
-html=html.replace(asset+'?v=7',asset+'?v=tech5-en').replace('</head>','<style>'+(here/'tech.css').read_text(encoding='utf-8')+'</style></head>')
-(web/asset).write_bytes(js.encode())
-(web/'index.html').write_bytes(html.encode())
-print('Built',app/'Moonwell.cmd')
+from ui import patch
+patch(here,stock,app)

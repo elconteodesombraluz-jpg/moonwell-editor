@@ -10,11 +10,11 @@ set "DOTNET_HOST_TRACE=1"
 set "DOTNET_HOST_TRACE_VERBOSITY=2"
 set "DOTNET_HOST_TRACEFILE=%CD%\Host.log"
 if exist "WebView2Fixed\msedgewebview2.exe" set "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=%CD%\WebView2Fixed"
-echo Moonwell Win7 TEST7 > Win7.log
+echo Moonwell 0.4.0 Win7 > Win7.log
 ver >> Win7.log
 if exist "%SystemRoot%\System32\ucrtbase.dll" echo UCRT present >> Win7.log
 echo Starting Moonwell Editor. Keep this window open.
-"runtime\dotnet.exe" MoonwellEditor.dll >> Win7.log 2>&1
+"runtime\dotnet.exe" MoonwellEditor.dll %* >> Win7.log 2>&1
 set "rc=%ERRORLEVEL%"
 echo Exit code %rc% >> Win7.log
 if not "%rc%"=="0" (
