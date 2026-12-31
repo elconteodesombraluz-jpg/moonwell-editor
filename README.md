@@ -8,15 +8,15 @@ The English edition lives in `legacy/` and builds against the original 0.4.1 rel
 
 | Feature | How to use it |
 | --- | --- |
-| Tech Tree v19 | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
+| Tech Tree v20 | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
 | Objects | Group upgrades by suffix and abilities by faction, with separate Heroes and Units folders. |
 | F7 | Choose lobby artwork and keep a separate playable copy updated when you save a JASS map. |
 | F8 | Review recent editor warnings. |
 | F9 | Adjust readability and hold Alt to magnify text. |
 
-### What's new in Tech Tree v19
+### What's new in Tech Tree v20
 
-Export the entire tree as a PNG, including off-screen branches. Insert empty columns to align buildings. Follow a sequence of transformations in one row and select the numbered research steps for details. Undo and redo keep your place in the tree. Checklist decisions are saved locally for each map.
+Insert empty rows and columns to make room for arrows. The tree now follows worker build lists to recover buildings without suffixes, groups summons by hero and spell level, and lets you link units to other trees. Export the entire tree as a PNG, including off-screen branches. Follow a sequence of transformations in one row and select the numbered research steps for details. Undo and redo keep your place in the tree. Checklist decisions are saved locally for each map.
 
 [Routing regression test](legacy/tests/routing.py) · [Previous 0.3.1 source](https://github.com/elconteodesombraluz-jpg/moonwell-editor/tree/68f452b6aa34eb0840f7af1a4990f3254e299eef/legacy)
 

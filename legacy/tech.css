@@ -111,3 +111,9 @@
 .mwLong .mwStep{flex-direction:row;gap:3px}
 .mwLong .mwLink{flex:auto}
 .mwChain~.mwGate{padding:3px 1px;text-align:center;font-size:.92em}
+
+.mwTreeTarget{width:100%;padding:6px;color:#dcf6fc;background:#192934;border:1px solid #618999;font:inherit}
+.mwSummonLevel{display:block;color:#a8e9eb;font:12px 'Segoe UI',sans-serif;white-space:nowrap}
+.mwSummons .mwLink{display:flex;flex-direction:column;align-items:center;min-width:0}
+.mwPage .mwRow:empty:hover{background:#5dbbc012;border-color:#76dde1}
+.mwPage .mwRow:empty:hover:before{content:'Drop here · Right-click to remove this row';grid-column:1/-1;text-align:center;color:#abdae9}

@@ -293,7 +293,12 @@ const MWTech=(()=>{
     }
     g.name=p.name||g.name
    }
-   return src.filter(g=>!used.has(g.k))
+   const targets=src.filter(g=>!used.has(g.k));
+   for(const [id,key] of profiles.find(p=>p.k==='@treeLinks')?.links||[]){
+    const g=targets.find(t=>t.k===key||t.phases?.some(s=>s.group.k===key)),unit=entries.find(x=>x.id===id);
+    if(g&&unit&&!g.items.some(x=>x.id===id))g.items=[...g.items,unit]
+   }
+   return targets
   }
   async function manage(sel,input,bar){
    const dialogMap=shell.map?.id,path=profileKey(),key=sel.value,raw=groups(lists.shown('unit')||[]);
@@ -438,7 +443,15 @@ const MWTech=(()=>{
     let k=kind+':'+id;
     if(!cache.has(k))cache.set(k,PY.object({kind,id}).then(obj=>{
      let result={};
-     for(let f of Yj(obj).fields){
+     const fields=Yj(obj).fields;
+     if(kind==='ability'){
+      // Unit references used by summon spells, excluding morph and transport fields.
+      const summons=new Set(['hwe1','uin4','osf1','efnu','raiu','ndc2','nsl1','ulsu','nbau','esvu','hwdu','ndou','nsyu','nfyu']);
+      const levels=Number(fields.find(f=>f.id==='alev')?.value);
+      result.spawn=fields.filter(f=>summons.has(f.id.toLowerCase())&&(!levels||!f.level||f.level<=levels))
+       .map(f=>({level:Number(f.level)||1,id:f.value.trim()})).filter(t=>find(t.id)).sort((a,b)=>a.level-b.level)
+     }
+     for(let f of fields){
       if(f.id==='cha1')f={...f,id:'Cha1'};
       if(!['Cha1','areq','utyp','utra','uupt','ures','ureq','ubui','useu','usei','upgr','uabi','udep','greq','arqa','urev','uhab'].includes(f.id))continue;
       let ids=f.value.split(',').map(s=>s.trim()).filter(s=>s&&s!=='_'&&s!=='-');
@@ -503,6 +516,29 @@ const MWTech=(()=>{
     if(!facts.has(id))try{facts.set(id,await get(id))}catch{return false}
     return true
    }
+   // Follow construction and building upgrades, without importing another named faction.
+   if(g.k){
+    const allowed=new Set([g.k,...phases.map(p=>p.group.k)]);
+    const eligible=x=>x&&(!label(x)||allowed.has(norm(label(x))));
+    const pending=new Set([...built,...buildings.flatMap(b=>F(b.id).uupt||[])]);
+    async function producers(b){
+     for(const id of F(b.id).utra||[]){
+      if(!live())return;
+      if(!eligible(find(id))||!await fetchHall(id))continue;
+      for(const child of F(id).ubui||[]){built.add(child);pending.add(child)}
+     }
+    }
+    for(const b of buildings)if(live())await producers(b);
+    for(const id of pending){
+     if(!live())return;
+     const x=find(id);
+     if(!eligible(x)||!await fetchHall(id))continue;
+     if(!buildings.some(b=>b.id===id)){
+      buildings.push(x);byId.set(id,x);await producers(x)
+     }
+     for(const child of F(id).uupt||[])pending.add(child)
+    }
+   }
    const halls=new Map,tiers=new Map;
    if(g.k){
     const roots=new Set(g.items.filter(x=>hall(x.id)).map(x=>x.id));
@@ -538,7 +574,7 @@ const MWTech=(()=>{
      }
      const start=explicit(rootId)||stockTier(rootId)||1;
      const trainsBuilder=F(rootId).utra?.some(u=>byId.has(u)&&F(u).ubui?.length);
-     const score=path.length*20+(byId.has(rootId)?12:0)+(built.has(rootId)?6:0)+(trainsBuilder?8:0)+(start===1?5:0);
+     const score=path.length*20+(g.items.some(x=>x.id===rootId)?12:0)+(built.has(rootId)?6:0)+(trainsBuilder?8:0)+(start===1?5:0);
      chains.push({path,score,start})
     }
     chains.sort((a,b)=>b.score-a.score);
@@ -652,6 +688,7 @@ const MWTech=(()=>{
    }
    const layoutKey='@layout:'+JSON.stringify([g.k,...phases.map(p=>p.group.k)]);
    const layout=records().find(p=>p.k===layoutKey);
+   const extraRows=[...new Set(layout?.extraRows||[])];
    const moves={...layout?.rows},pins={...layout?.units};
    // A local omission is scoped to the host. A unit can occur on several tiers.
    const omitted=new Map(layout?.omitted||[]);
@@ -747,8 +784,8 @@ const MWTech=(()=>{
     if(!live())return;
     if(place&&place!==true){if(value)place[id]=value;else delete place[id]}
     const data=records().filter(p=>p.k!==layoutKey);
-    if(place&&(omitted.size||Object.keys(moves).length||Object.keys(pins).length||Object.keys(parked).length||hidden.size||pairs.length||Object.keys(columns).length||arrows.length||muted.size))
-     data.push({k:layoutKey,name:'',steps:[],rows:moves,units:pins,omitted:[...omitted],parked,hidden:[...hidden],removed,pairs,columns,origin:mid,arrows:arrows.map(({from,to})=>({from,to})),muted:[...muted]});
+    if(place&&(extraRows.length||omitted.size||Object.keys(moves).length||Object.keys(pins).length||Object.keys(parked).length||hidden.size||pairs.length||Object.keys(columns).length||arrows.length||muted.size))
+     data.push({k:layoutKey,name:'',steps:[],extraRows,rows:moves,units:pins,omitted:[...omitted],parked,hidden:[...hidden],removed,pairs,columns,origin:mid,arrows:arrows.map(({from,to})=>({from,to})),muted:[...muted]});
     position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width]);
     remember(data,g.k,g.k);R(revision,G(revision)+1)
    }
@@ -782,7 +819,28 @@ const MWTech=(()=>{
     }
     if(list.length)derived.set(b.id,list)
    }
-   const nativeAt=(b,id)=>F(b).utra?.includes(id)||F(b).useu?.includes(id)||derived.get(b)?.some(c=>c.to===id||c.from===id);
+   const summons=[];
+   if(g.k)for(const b of visibleBuildings){
+    for(const hero of new Set([...F(b.id).utra||[],...F(b.id).useu||[],...Object.keys(pins).filter(id=>pins[id]===b.id)])){
+     if(omittedHere(b.id,hero))continue;
+     const f=F(hero);
+     for(const ability of new Set([...(f.uhab||[]),...(f.uhab?.length?f.uabi||[]:[])])){
+      if(!live())return;
+      if(!find(ability,'ability'))continue;
+      let spell;
+      try{spell=await get(ability,'ability')}catch{fails++;continue}
+      const units=spell.spawn.filter((t,i,a)=>!known.has(t.id)&&a.findIndex(v=>v.id===t.id)===i);
+      if(!units.length)continue;
+      summons.push({host:b.id,hero,ability,units});
+      for(const {id} of units){
+       attached.add(id);
+       if(!members.some(x=>x.id===id))members.push(find(id))
+      }
+     }
+    }
+   }
+   if(!live())return;
+   const nativeAt=(b,id)=>summons.some(s=>s.host===b&&s.units.some(t=>t.id===id))||F(b).utra?.includes(id)||F(b).useu?.includes(id)||derived.get(b)?.some(c=>c.to===id||c.from===id);
    for(const [id,b] of Object.entries(pins))if(!known.has(id)&&known.has(b)&&!absent(b)&&!nativeAt(b,id)){
     manual.set(id,b);attached.add(id)
    }
@@ -941,7 +999,10 @@ const MWTech=(()=>{
     try{
      let f=await get(id,kind);if(!live()||token!==active)return;
      selected=relationsFor(id,kind,f);roleLegend();section('Requirements',[...selected.req],'tech');production();
+     if(kind==='ability')section('Summons',f.spawn.map(t=>t.id),'unit');
      if(kind==='unit'){
+      section('Summons',summons.filter(s=>s.hero===id).flatMap(s=>s.units.map(t=>t.id)),'unit');
+      section('Summoned by',summons.filter(s=>s.units.some(t=>t.id===id)).map(s=>s.hero),'unit');
       section('Visual associations',paired(id),'unit');
       section('Incoming arrow',arrows.filter(a=>a.to===id).map(a=>a.from),'unit');
       section('Outgoing arrow',arrows.filter(a=>a.from===id).map(a=>a.to),'unit');
@@ -1074,6 +1135,22 @@ const MWTech=(()=>{
       }
      }
     }
+    for(const {host,hero,ability,units} of summons){
+     if(host!==x.id)continue;
+     const shown=units.filter(t=>!omittedHere(host,t.id));
+     if(!shown.length)continue;
+     const spell=link(ability,'ability');spell.classList.add('mwGate');
+     spell.querySelector('.mwName').textContent=lookup(hero,'unit').name+' · '+lookup(ability,'ability').name;
+     node.append(spell);
+     const line=el('div','mwPair mwChain mwSummons');
+     if(shown.length>3)line.classList.add('mwLong');
+     for(const {id,level} of shown){
+      if(line.children.length)line.append(el('span','mwStep',shown.length>3?'↓':'→'));
+      const unit=link(id);unit.title+=' · Level '+level;
+      unit.append(el('small','mwSummonLevel','Lv. '+level));line.append(unit)
+     }
+     node.append(line)
+    }
     const users=[...manual].filter(([id,b])=>b===x.id);
     if(users.length)node.append(el('div','mwSub','Manual links'));
     for(const [id] of users){
@@ -1098,11 +1175,13 @@ const MWTech=(()=>{
      const home=rankId+':'+(rankId===999?Math.floor(i/8):0);original.set(b.id,home);
      if(absent(b.id))return;
 
-     const saved=!tiers.has(b.id)&&moves[b.id],dest=saved&&rows.has(+saved.split(':')[0])?(saved.startsWith('999:')?saved:saved.split(':')[0]+':0'):home;
+     const saved=!tiers.has(b.id)&&moves[b.id],dest=extraRows.includes(saved)?saved:saved&&rows.has(+saved.split(':')[0])?(saved.startsWith('999:')?saved:saved.split(':')[0]+':0'):home;
      addRow(dest).push(b)
     })
    }
-   const ordered=[...groups7.keys()].sort((a,b)=>parseFloat(a)-parseFloat(b)||sort(a,b));
+   for(const k of extraRows)addRow(k);
+   const order=k=>parseFloat(k)+(Number(k.split(':')[1])||0);
+   const ordered=[...groups7.keys()].sort((a,b)=>order(a)-order(b)||sort(a,b));
    const axisForPin=tiers.size>0;
    const pinned=id=>Number.isInteger(columns[id])&&columns[id]>=(axisForPin?-1:0)&&columns[id]<5000;
    const legacyCols=Math.max(3,...ordered.map(k=>groups7.get(k).length),...visibleBuildings.map(x=>pinned(x.id)?columns[x.id]+1:0));
@@ -1126,6 +1205,18 @@ const MWTech=(()=>{
    for(const k of ordered){
     const items=groups7.get(k),row=el('div','mwRow');row.dataset.row=k;
     row.style.gridTemplateColumns='repeat('+cols+','+(step-gap)+'px)';row.style.columnGap=gap+'px';
+    if(!items.length){
+     row.title='Drop a building here · Right-click to remove this row';
+     row.oncontextmenu=e=>{
+      e.preventDefault();e.stopPropagation();
+      if(busy)return;
+      const dlg=el('dialog','mwPopup');
+      root.append(dlg);dlg.onclose=()=>dlg.remove();
+      dlg.style.inset='0';dlg.style.margin='auto';dlg.style.height='fit-content';
+      dlg.append(btn('Remove empty row',()=>{dlg.close();extraRows.splice(extraRows.indexOf(k),1);commitLayout()},'mwAction'),btn('Cancel',()=>dlg.close(),'mwAction'));
+      dlg.showModal()
+     }
+    }
     const available=Array.from({length:cols},(_,i)=>i);
     const priority=b=>tiers.has(b.id)?0:pinned(b.id)?1:hint(b.id)?2:3;
     items.sort((a,b)=>priority(a)-priority(b));
@@ -1163,7 +1254,13 @@ const MWTech=(()=>{
         if((c-x)*(c-y)<0)sum+=28
        }
       }else{
-       if(axis&&(x-mid)*(y-mid)<0)sum+=40;
+       if(axis&&(x-mid)*(y-mid)<0)sum+=60;
+       if(Math.abs(p.i-p.j)>1){
+        for(const q of paths)if(q.i===q.j&&(q.i-p.i)*(q.i-p.j)<0){
+         const a=slots.get(q.a),b=slots.get(q.b);
+         if((x-a)*(x-b)<0||x===a||x===b)sum+=12
+        }
+       }
        for(const q of paths)if(q.i===p.i&&q.j===p.j&&(x-slots.get(q.a))*(y-slots.get(q.b))<0)sum+=18
       }
      }
@@ -1192,6 +1289,16 @@ const MWTech=(()=>{
         if(other){slots.set(other,src);cells.set(src,other)}
         slots.set(id,dst);cells.set(dst,id);improved=true
        }
+      }
+     }
+     // A whole aligned branch may need to cross the axis together.
+     if(axis&&!improved&&paths.length<70){
+      for(let d=1;d<=mid;d++){
+       const ids=[...slots.keys()].filter(id=>Math.abs(slots.get(id)-mid)===d);
+       if(!ids.length||ids.some(pinned))continue;
+       const flip=()=>ids.forEach(id=>slots.set(id,2*mid-slots.get(id)));
+       flip();const score=cost();
+       if(score<best){best=score;improved=true}else flip()
       }
      }
      if(!improved)break
@@ -1230,6 +1337,7 @@ const MWTech=(()=>{
     commitLayout()
    }
    if(layout)$('.mwBanner').append(btn('Reflow',()=>{
+    extraRows.length=0;
     for(const map of [columns,moves])for(const id of Object.keys(map))delete map[id];
     commitLayout()
    },'mwAuto'),btn('Auto layout',()=>edit(null),'mwAuto'));
@@ -1427,6 +1535,11 @@ const MWTech=(()=>{
     }else{
      if(slots.has(id)){
       const here=slots.get(id),row=levelOf.get(id);
+      for(const side of [-1,1])dlg.append(action('Insert empty row '+(side<0?'above':'below'),()=>{
+       const at=order(ordered[row]),other=ordered[row+side];
+       const value=other==null?at+side*.5:(at+order(other))/2;
+       extraRows.push(String(value)+':extra');commitLayout()
+      }));
       for(const side of [-1,1]){
        const dir=axis?Math.sign(here-mid)||side:1;
        const start=here+(dir===side?side:0);
@@ -1471,6 +1584,32 @@ const MWTech=(()=>{
     const action=(title,fn)=>dlg.append(btn(title,()=>{dlg.close();fn()},'mwAction'));
     dlg.append(el('h3','',lookup(id,'unit').name+' · '+id));
     if(host)dlg.append(el('p','','In '+lookup(host,'unit').name+' ['+host+']'));
+    const targets=grouped(lists.shown?.('unit')||[]).filter(t=>t.k);
+    const links=records().find(p=>p.k==='@treeLinks')?.links||[];
+    const change=(next,key,remove)=>{
+     const data=records().filter(p=>p.k!=='@treeLinks').map(p=>{
+      if(!remove||!p.k.startsWith('@layout:')||!JSON.parse(p.k.slice(8)).includes(remove))return p;
+      const units={...p.units};delete units[id];
+      return {...p,units,omitted:(p.omitted||[]).filter(([token])=>JSON.parse(token)[1]!==id)}
+     });
+     if(next.length)data.push({k:'@treeLinks',name:'',steps:[],links:next});
+     remember(data,g.k,key);choice=key;drawerOpen=true;focus=search='';
+     const input=document.querySelector('.mwTools input');if(input)input.value='';
+     R(revision,G(revision)+1)
+    };
+    const options=targets.filter(t=>t.k!==g.k&&!t.items.some(u=>u.id===id));
+    if(options.length){
+     const select=el('select','mwTreeTarget');
+     select.setAttribute('aria-label','Destination tree');
+     select.append(new Option('Choose a tree…',''),...options.map(t=>new Option(t.name,t.k)));
+     dlg.append(select);
+     action('Link to this tree',()=>change([...links,[id,select.value]],select.value));
+     const apply=dlg.lastChild;apply.disabled=true;select.onchange=()=>apply.disabled=!select.value
+    }
+    for(const link of links)if(link[0]===id){
+     const dest=targets.find(t=>t.k===link[1]||t.phases?.some(p=>p.group.k===link[1]));
+     action('Unlink from '+(dest?.name||link[1]),()=>change(links.filter(l=>l!==link),g.k,link[1]))
+    }
     if(host&&n.classList.contains('mwRelative')){
      action('Detach from this building',()=>{
       const i=pairs.findIndex(p=>p.includes(id)&&p.includes(host));
@@ -1538,7 +1677,24 @@ const MWTech=(()=>{
     e.direct=e.i===e.j&&![...bands[e.i].children].some(n=>{
      const x=slots.get(n.dataset.id);return (x-e.c)*(x-e.d)<0
     });
-    e.down=e.j>e.i;
+    // A same-row detour can go below instead of cutting through incoming links.
+    if(!e.direct&&!e.unit&&e.i===e.j){
+     const traffic=dir=>{
+      let n=0;
+      for(const t of routes){
+       if(t===e)continue;
+       for(const [a,b] of [[t.from,t.to],[t.to,t.from]]){
+        if(levelOf.get(a)!==e.i||(levelOf.get(b)-e.i)*dir<=0)continue;
+        const x=slots.get(a);
+        if((x-e.c)*(x-e.d)<0)n+=2;
+        else if(x===e.c||x===e.d)n++
+       }
+      }
+      return n
+     };
+     e.below=traffic(1)<traffic(-1)
+    }
+    e.down=e.j>e.i||!!e.below;
     e.start=e.down?e.i+1:e.i;e.finish=e.down?e.j:e.j+1;
     if(e.i===e.j)e.finish=e.start;
     if(!e.direct){
@@ -1549,13 +1705,16 @@ const MWTech=(()=>{
      // A free endpoint column can carry the full vertical run.
      if(!e.unit&&e.start!==e.finish&&e.c!==e.d){
       const between=bands.slice(Math.min(e.i,e.j)+1,Math.max(e.i,e.j));
-      const free=c=>between.every(row=>![...row.children].some(n=>slots.get(n.dataset.id)===c))
+      const free=c=>!routes.some(t=>{
+       const a=levelOf.get(t.from),b=levelOf.get(t.to);
+       return a===b&&a>Math.min(e.i,e.j)&&a<Math.max(e.i,e.j)&&(slots.get(t.from)-c)*(slots.get(t.to)-c)<0
+      })&&between.every(row=>![...row.children].some(n=>slots.get(n.dataset.id)===c))
        &&!routes.some(t=>t!==e&&slots.get(t.from)===c&&slots.get(t.to)===c&&
         Math.max(Math.min(levelOf.get(t.from),levelOf.get(t.to)),Math.min(e.i,e.j))<Math.min(Math.max(levelOf.get(t.from),levelOf.get(t.to)),Math.max(e.i,e.j)));
       if(free(e.d))e.finish=e.start;
       else if(free(e.c))e.start=e.finish
      }
-     if(e.start!==e.finish||e.unit||e.i===e.j){
+     if(e.start!==e.finish||e.unit){
       e.channel=e.c+e.side*.5;
 
      }
@@ -1571,12 +1730,13 @@ const MWTech=(()=>{
    }
    // Compare corridors through the intervening levels before allocating ports.
    for(const e of routes){
-    if(e.channel==null)continue;
+    if(e.channel==null||e.straight)continue;
     if(!e.unit&&e.start!==e.finish){
      const lo=Math.min(e.i,e.j),hi=Math.max(e.i,e.j);
      const inside=(x,a,b)=>(x-a)*(x-b)<0;
      const score=c=>{
       let value=Math.abs(c-e.c)+Math.abs(c-e.d)+.01*Math.abs(c-e.c);
+      if(shafts.get(c)?.some(lane=>lane.some(([a,b])=>hi>=a&&lo<=b)))value+=12;
       for(const t of routes){
        if(t===e)continue;
        if(t.direct&&t.i>lo&&t.i<hi&&inside(c,t.c,t.d))value+=100;
@@ -1609,13 +1769,13 @@ const MWTech=(()=>{
     if(e.direct)continue;
     e.exit=port(e,e.from+'/out');e.entry=port(e,e.to+'/in');
     const count=shafts.get(e.channel)?.length||1;
-    e.shift=((e.rail||0)-(count-1)/2)*Math.min(9,(gap-14)/count);
+    e.shift=((e.rail||0)-(count-1)/2)*Math.min(15,(gap-12)/count);
     const x=e.c*step+e.exit,y=e.d*step+e.entry;
-    const rail=e.channel*step+e.side*e.shift;
+    const rail=e.channel*step+e.shift;
     if(e.straight){e.last=0;continue}
     const split=e.start!==e.finish&&!e.unit;
     if(split)segment(e,'first',e.start,x,rail,e.down,!e.down);
-    segment(e,'last',e.finish,e.channel==null?x:rail,y,e.down,!e.down&&e.i!==e.j)
+    segment(e,'last',e.finish,e.channel==null?x:rail,y,e.down,e.below||(!e.down&&e.i!==e.j))
    }
    // Number of intersections if a is placed above b. Count both the
    // downward legs of a through b and the upward legs of b through a.
@@ -1663,8 +1823,18 @@ const MWTech=(()=>{
    bands.forEach((r,i)=>{if(i)r.style.marginTop=space(i)+'px'});
    board.style.paddingTop=space(0)+'px';board.style.paddingBottom=space(bands.length)+'px';
    function port(e,key){
-    const peers=ports.get(key);
     const out=key.endsWith('/out');
+    const onTop=(t,start)=>start?!t.down:!t.below&&(t.down||t.i===t.j);
+    const peers=ports.get(key).filter(t=>onTop(t,out)===onTop(e,out));
+    const opposite=ports.get((out?e.from:e.to)+(out?'/in':'/out'))||[];
+    const shared=opposite.filter(t=>onTop(t,!out)===onTop(e,out));
+    if(shared.length){
+     const all=[...peers,...shared],node=out?e.from:e.to;
+     const aim=t=>t.channel??(node===t.from?t.d:t.c);
+     all.sort((a,b)=>aim(a)-aim(b)||signature(a).localeCompare(signature(b)));
+     const center=all.findIndex(t=>t.straight),base=center<0?(all.length-1)/2:center;
+     return (all.indexOf(e)-base)*Math.min(23,60/Math.max(1,base,all.length-1-base))
+    }
     // The first and last bend determine the order, even when the final
     // building lies farther away than the chosen corridor.
     const facing=t=>t.channel??(out?t.d:t.c);
@@ -1698,10 +1868,10 @@ const MWTech=(()=>{
       d='M'+sx+' '+startY+(startY===ty?'':' H'+((sx+tx)/2)+' V'+ty)+' H'+tx
      }else{
       const x=a.x+a.w/2+e.exit,u=b.x+b.w/2+e.entry;
-      const v=b.y+(e.down||e.i===e.j?0:b.h),y=a.y+(e.down?a.h:0);
+      const v=b.y+(!e.below&&(e.down||e.i===e.j)?0:b.h),y=a.y+(e.down?a.h:0);
       const h=lane(e.finish,e.last);
-      const rail=a.x+a.w/2+(e.channel-e.c)*step+e.side*e.shift;
-      d=(e.unit||e.i===e.j)?'M'+sx+' '+sy+' H'+rail:'M'+x+' '+y;
+      const rail=a.x+a.w/2+(e.channel-e.c)*step+e.shift;
+      d=e.unit?'M'+sx+' '+sy+' H'+rail:'M'+x+' '+y;
       if(e.first!=null)d+=' V'+lane(e.start,e.first)+' H'+rail;
       if(e.straight&&Math.abs(x-u)<1)d='M'+x+' '+y+' V'+v;else d+=' V'+h+' H'+u+' V'+v
      }

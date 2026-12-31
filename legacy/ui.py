@@ -31,7 +31,7 @@ finally{if(this.queue.length)this.queue.shift()();else this.active--}
  sub('J(u),J(l);var f=I(l,2),m=e=>{var t=X(),i=U(t);zt(i,()=>N(a)', 'J(u),J(l);MWTech.switcher(l,{get kind(){return n().kind}});var f=I(l,2),m=e=>{var t=X(),i=U(t);zt(i,()=>N(a)')
  sub('Y(o,`aria-selected`,N(r).entry.id===t.selected)', 'Y(o,`title`,N(r).entry.mwHint||null),Y(o,`aria-selected`,N(r).entry.id===t.selected)')
  for name in ['win7.js','reading.js']:shutil.copy(here/name,web)
- html=html.replace('<head>','<head><script src="./win7.js?v=040"></script>').replace(asset,asset+'?v=041-19').replace('</head>','<script defer src="./reading.js?v=041-19"></script><style>'+(here/'tech.css').read_text(encoding='utf-8')+'</style></head>')
+ html=html.replace('<head>','<head><script src="./win7.js?v=040"></script>').replace(asset,asset+'?v=041-20').replace('</head>','<script defer src="./reading.js?v=041-20"></script><style>'+(here/'tech.css').read_text(encoding='utf-8')+'</style></head>')
  (web/asset).write_bytes(js.encode())
  (web/'index.html').write_bytes(html.encode())
 if __name__=='__main__':patch(Path('port'),Path('MoonwellEditor'),Path('MW040'))

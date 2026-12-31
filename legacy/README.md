@@ -27,7 +27,13 @@ In Upgrades, **Editor suffix** uses the custom suffix first, then user and race 
 
 Drag a building by its large icon or title to another row. Connections follow it. Hold the pointer near an edge to scroll. Press Escape to cancel. Drop a unit with no producer on a building to add a visual link. Drag it back to the bottom to remove the link. **Reflow** recalculates positions while preserving hidden arrows, associations and exclusions. **Auto layout** resets the custom layout.
 
-### Tech Tree v19
+### Tech Tree v20
+
+- Right-click a building to insert an empty row above or below it. Drag a building onto the row. Right-click a vacant row to remove it. Visual rows leave technology tiers intact.
+- The tree follows worker build lists and building upgrades to find structures without an editor suffix. This fills in missing branches such as the Acolyte’s buildings.
+- Right-click a unit, choose a destination and select **Link to this tree**. Drag the unit from the bottom drawer onto a building if needed. The original group stays available. **Unlink from** reverses the association.
+- Hero summons appear under the building that offers the hero. Arrows between summoned forms show spell levels. Repeated forms appear once. Scripted summons may require a manual link.
+- Select **Save view** before closing the editor to keep custom rows and links.
 
 - Select **Export PNG** to save the complete layout in either view. Zoom and screen size do not limit the poster area.
 - Insert an empty column from a building menu to leave room for arrows. Right-click a unit inside a building to move or hide just that unit.
