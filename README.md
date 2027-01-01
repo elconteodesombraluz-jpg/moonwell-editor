@@ -8,13 +8,20 @@ The English edition lives in `legacy/` and builds against the original 0.4.2 rel
 
 | Feature | How to use it |
 | --- | --- |
-| Tech Tree v21 | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
+| Tech Tree v32 | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
 | Objects | Group upgrades by suffix and abilities by faction, with separate Heroes and Units folders. |
 | F7 | Choose lobby artwork and keep a separate playable copy updated when you save a JASS map. |
 | F8 | Review recent editor warnings. |
 | F9 | Adjust readability and hold Alt to magnify text. |
 
-### What's new in Tech Tree v21
+### What's new in Tech Tree v32
+
+**Production** shows each building family and its units across tiers. Read each row from left to right to see the first available form, its costs and the research that changes it. Shared research appears alongside its beneficiaries with level-specific names and icons where available. An asterisk marks an estimated tier when the research location is unknown. Use **Fit**, **Start** or Ctrl + mouse wheel, and Ctrl + drag to pan. **Export PNG** captures the full view.
+
+The tree uses town halls, worker build lists and saved map constants to help discover factions without editor suffixes. It follows ability targets and research requirements to distinguish mandatory intermediate forms from optional paths. Check inferred steps against your map, especially when triggers change units.
+
+In Objects, the editor reuses classification links across unrelated field edits. Changing a relationship updates its entry. External revisions can still require a full refresh.
+
 
 The editor and PNG export center the tree on its occupied columns. Empty space between buildings and saved positions are preserved. Prerequisite arrows can run alongside vertical upgrades to avoid extra bends.
 

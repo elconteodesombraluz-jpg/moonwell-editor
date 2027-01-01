@@ -21,8 +21,21 @@ internal partial class MainForm
     private bool lobbyDialog;
     private OpenMap? LobbyMap => _core.Subjects.OfType<MapSubject>().Single().Current;
 
+    private async void SendTreeHints(int token)
+    {
+        try {
+            var current=LobbyMap;
+            if(current==null)return;
+            var path=current.Store.Path;
+            var data=await Task.Run(()=>JsonSerializer.Serialize(TreeHints.From(path)));
+            if(current==LobbyMap && _page.Browser is { } browser)
+                await browser.ExecuteScriptAsync($"window.mwTreeHints?.({token},{data})");
+        } catch(Exception ex){ Report.Log("Tree hints: "+ex.GetType().Name); }
+    }
+
     private void ReceiveLobby(string text)
     {
+        if (text.StartsWith("MWTree:", StringComparison.Ordinal) && int.TryParse(text.Substring(7), out int token)) { Later(()=>SendTreeHints(token)); return; }
         if (text == "MWLobbyOpen") { Later(ShowLobby); return; }
         if (!IsSave(text) || LobbyMap is not { } map) { _core.Receive(text, _page.Post); return; }
         string from = map.Store.Path;

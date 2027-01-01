@@ -27,7 +27,14 @@ In Upgrades, **Editor suffix** uses the custom suffix first, then user and race 
 
 Drag a building by its large icon or title to another row. Connections follow it. Hold the pointer near an edge to scroll. Press Escape to cancel. Drop a unit with no producer on a building to add a visual link. Drag it back to the bottom to remove the link. **Reflow** recalculates positions while preserving hidden arrows, associations and exclusions. **Auto layout** resets the custom layout.
 
-### Tech Tree v21
+### Tech Tree v32
+
+**Production** shows each building family and its units across tiers. Read each row from left to right to see the first available form, its costs and the research that changes it. Shared research appears alongside its beneficiaries with level-specific names and icons where available. An asterisk marks an estimated tier when the research location is unknown. Use **Fit**, **Start** or Ctrl + mouse wheel, and Ctrl + drag to pan. **Export PNG** captures the full view.
+
+The tree uses town halls, worker build lists and saved map constants to help discover factions without editor suffixes. It follows ability targets and research requirements to distinguish mandatory intermediate forms from optional paths. Check inferred steps against your map, especially when triggers change units.
+
+In Objects, the editor reuses classification links across unrelated field edits. Changing a relationship updates its entry. External revisions can still require a full refresh.
+
 
 The editor and PNG export center the tree on its occupied columns. Empty space between buildings and saved positions are preserved. Prerequisite arrows can run alongside vertical upgrades to avoid extra bends.
 
@@ -52,7 +59,7 @@ The launcher starts in Classic on first use. To test the 0.4.2 shadow fix, open 
 
 **Save view** stores aliases, merges and layout locally for this map path. Closing the map discards unsaved view edits. Ctrl+Z and Ctrl+Y undo and redo view changes while keeping your scroll position where space allows. Saving the map is separate. Zoom and selection preferences persist automatically.
 
-The tree resolves town hall equivalents through tier IV where the data allows. It follows transformation abilities on units trained or sold by buildings. In a combined Orc → Black Armor → Chaos tree, this can show a transformed hero under the original altar. The optional shortcut for these three groups uses map-specific research IDs. Check the selected research when using another map. Script-only relationships may need manual links.
+The tree resolves town hall equivalents through tier IV where the data allows. It follows transformation abilities on units trained or sold by buildings. In a combined Orc → Black Armor → Chaos tree, this can show a transformed hero under the original altar. Script-only relationships may need manual links.
 
 ### Export a lobby copy
 

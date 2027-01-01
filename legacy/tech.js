@@ -46,7 +46,7 @@ const MWTech=(()=>{
    while(task===job&&pending.length){
     const {g,x}=pending.pop();
     try{
-     if(!requests.has(x.id))requests.set(x.id,PY.object({kind:'unit',id:x.id}).then(obj=>Yj(obj)));
+     if(!requests.has(x.id))requests.set(x.id,ctx.unitLinks(x.id));
      const obj=await requests.get(x.id);
      if(job!==task)return;
      // Include units trained or sold by this tree even if their suffix differs.
@@ -206,18 +206,55 @@ const MWTech=(()=>{
  const createHost=N('<div style="display:contents"></div>');
  function mount(anchor,node){const host=createHost();host.append(node);A(anchor,host)}
  function subject(shell,lists){
-  const stamp=()=>shell.map?.id+'-'+shell.map?.state.parts.objects?.version;
+  const stamp=()=>shell.map?.id+'-'+shell.map?.state?.parts?.objects?.version;
   let neutralLinks=false,resizeTree,isolate=false,drawerOpen=false;const revision=H(0),cache=new Map,position=new Map;
-  let compact=pref('poster','1')==='1',cacheKey='',view=null,choice=null,zoom=Number(pref('zoom','100'))||100,search='',focus='';
+  let matrix=pref('matrix','0')==='1',compact=pref('poster','1')==='1',cacheKey='',view=null,choice=null,zoom=Number(pref('zoom','100'))||100,search='',focus='';
   const profileKey=()=> 'mw.tech.races.v3.'+norm(shell.map?.info?.path||String(shell.map?.id));
-  const family=['orc','black armor upgrade','chaos'];
-  function normalize(p){
-   const keys=[p.k,...p.steps.map(s=>s.k)];
-   if(keys.length!==3||!family.every(k=>keys.includes(k)))return p;
-   const gate=k=>p.steps.find(s=>s.k===k)?.gate;
-   return {k:'orc',name:norm(p.name.trim())===p.k?'Orc':p.name,steps:[
-    {k:family[1],gate:gate(family[1])||'R016'},{k:family[2],gate:gate(family[2])||'Roch'}
-   ]}
+  // Object list classification only consumes these seven unit relationships.
+  // Cache their projections separately from the full poster data.
+  const linkFields=new Set(['uabi','uhab','ures','upgr','ureq','utra','useu']);
+  const links=new Map,edits=[];
+  let scopeId,lastVersion,relationVersion=0,previousList,listSignature='';
+  function syncIndex(){
+   const id=JSON.stringify([shell.map?.id,profileKey()]),version=shell.map?.state?.parts?.objects?.version;
+   if(scopeId!==id){
+    scopeId=id;lastVersion=version;relationVersion++;links.clear();edits.length=0;previousList=null
+   }else if(lastVersion!==version){
+    const batch=edits.splice(0);
+    if(!batch.length){
+     // Undo, redo, replacement or a write without field metadata.
+     links.clear();relationVersion++
+    }else for(const edit of batch){
+     if(edit.kind==='unit'&&edit.relevant){links.delete(edit.id);relationVersion++}
+    }
+    lastVersion=version
+   }
+  }
+  async function setFields(kind,id,values,write){
+   syncIndex();
+   const edit={kind,id,relevant:!Array.isArray(values)||values.some(v=>!v.field||linkFields.has(v.field))};
+   edits.push(edit);
+   try{return await write()}
+   catch(err){const i=edits.indexOf(edit);if(i>=0)edits.splice(i,1);throw err}
+   finally{syncIndex()}
+  }
+  function classificationKey(){
+   syncIndex();
+   const list=lists.of('unit');
+   if(list!==previousList){
+    previousList=list;
+    listSignature=JSON.stringify((list||[]).map(u=>[u.id,u.baseId,u.name,u.suffix,u.path,u.hidden]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))
+   }
+   const visible=lists.shown('unit')?.length;
+   return JSON.stringify([scopeId,relationVersion,G(revision),visible])+listSignature
+  }
+  function unitLinks(id){
+   if(!links.has(id)){
+    const request=PY.object({kind:'unit',id}).then(obj=>({fields:Yj(obj).fields.filter(f=>linkFields.has(f.id)).map(({id,value})=>({id,value}))}));
+    links.set(id,request);
+    request.catch(()=>{if(links.get(id)===request)links.delete(id)})
+   }
+   return links.get(id)
   }
   // Only Save View writes the on-disk profile. Drafts never outlive a map session.
   let session=null;
@@ -231,7 +268,7 @@ const MWTech=(()=>{
     const raw=source??localStorage.getItem(path)??'[]';
     const rows=JSON.parse(raw);
     if(!Array.isArray(rows)||!rows.every(p=>p&&typeof p.k==='string'&&typeof p.name==='string'&&Array.isArray(p.steps)&&p.steps.every(s=>s&&typeof s.k==='string')))throw Error();
-    base=rows.map(normalize);legacy=source===null&&base.some(p=>p.steps.length);
+    base=rows;legacy=source===null&&base.some(p=>p.steps.length);
    }catch{broken=true}
    session={path,id,dest,source,base,data:base,h:{undo:[],redo:[],legacy},broken};
    return session
@@ -265,7 +302,7 @@ const MWTech=(()=>{
   function split(data,key){
    const row=data.find(p=>p.k===key);
    if(!row?.steps.length)return null;
-   const raw=groups(lists.shown('unit')||[]).find(x=>x.k===key);
+   const raw=sources(lists.shown('unit')||[]).find(x=>x.k===key);
    return data.flatMap(p=>p!==row?[p]:p.name&&p.name!==raw?.name?[{...p,steps:[]}]:[])
   }
   let historyAction=null;
@@ -281,8 +318,80 @@ const MWTech=(()=>{
    e.preventDefault();e.stopImmediatePropagation();
    if(!e.repeat)historyAction(k==='y'||e.shiftKey?'redo':'undo')
   },true);
+  let discovery=null,serial=0;
+  const defaults={TWN1:['htow','ogre','etol','unpl'],TWN2:['hkee','ostr','etoa','unp1'],TWN3:['hcas','ofrt','etoe','unp2']};
+  function mapHints(){
+   return new Promise(done=>{
+    const token=++serial;
+    const finish=data=>{clearTimeout(timer);if(window.mwTreeHints===receive)delete window.mwTreeHints;done(data)};
+    const receive=(n,data)=>{if(n===token)finish(data)};
+    const timer=setTimeout(()=>finish({}),3500);
+    window.mwTreeHints=receive;
+    try{window.chrome.webview.postMessage('MWTree:'+token)}catch{finish({})}
+   })
+  }
+  async function discover(entries,key){
+   const hints=await mapHints(),levels={...defaults,...hints.tiers};
+   const by=new Map(entries.map(x=>[x.id,x])),trees=[],covered=new Set;
+   const roots=new Set(levels.TWN1);
+   const stockNames={htow:'Human',ogre:'Orc',etol:'Night Elf',unpl:'Undead',nntt:'Naga'};
+   const field=async id=>{
+    if(!by.has(id))return {};
+    try{
+     const obj=Yj(await PY.object({kind:'unit',id})),f={};
+     for(const x of obj.fields)if(['utra','ubui','uupt','ures','utyp'].includes(x.id))f[x.id]=x.value.split(',').map(i=>i.trim()).filter(i=>i&&i!=='_');
+     return f
+    }catch{return {}}
+   };
+   const facts=new Map;
+   async function read(id){
+    if(!facts.has(id))facts.set(id,field(id));
+    return facts.get(id)
+   }
+   for(const r of hints.races||[]){
+    const main=r.created.filter(id=>roots.has(id));
+    if(main.length!==1||!by.has(main[0]))continue;
+    const ids=new Set(r.allow);
+    trees.push({name:r.name,k:'@race:'+norm(r.name),items:r.allow.map(i=>by.get(i)).filter(Boolean),allow:ids,main:main[0],auto:true});
+    covered.add(main[0])
+   }
+   const named=groups(entries).filter(g=>g.k);
+   const candidates=entries.filter(x=>roots.has(x.id)||stockNames[x.baseId]||building(x)&&x.baseId&&x.id!==x.baseId&&!label(x));
+   for(const x of candidates){
+    if(key!==stamp())return;
+    if(covered.has(x.id)||named.some(g=>g.items.includes(x)))continue;
+    if(!roots.has(x.id)&&Object.values(levels).flat().includes(x.id))continue;
+    const f=await read(x.id);
+    if(!roots.has(x.id)&&!stockNames[x.baseId]&&!f.utyp?.includes('townhall')&&!f.uupt?.length)continue;
+    const workers=[];
+    for(const id of f.utra||[]){
+     const w=await read(id);
+     if(w.ubui?.length&&(roots.has(x.id)||w.ubui.includes(x.id)))workers.push(id)
+    }
+    if(!workers.length)continue;
+    const shared=named.find(g=>workers.some(id=>g.items.includes(by.get(id))));
+    if(shared){trees.push({join:shared.k,items:[x]});continue}
+    const name=label(x)||stockNames[x.id]||x.name||x.id;
+    const k='@hall:'+x.id;
+    trees.push({name,k,items:[x,...workers.map(i=>by.get(i)).filter(Boolean)],auto:true,main:x.id});
+   }
+   if(key===stamp()){
+    discovery={key,levels,trees,overrides:new Set(Object.keys(hints.tiers||{}))};
+    R(revision,G(revision)+1)
+   }
+  }
+  function sources(entries){
+   const src=groups(entries),auto=[];
+   if(discovery?.key===stamp())for(const t of discovery.trees){
+    if(t.join){
+     const g=src.find(g=>g.k===t.join);
+     if(g)g.items=[...new Set([...g.items,...t.items])]
+    }else auto.push({...t})
+   }
+   return [...auto,...src.filter(g=>g.k&&g.items.some(building)),...src.filter(g=>!g.k||!g.items.some(building))]
+  }
   function grouped(entries){
-   const src=groups(entries),profiles=records(),used=new Set();
+   const src=sources(entries),profiles=records(),used=new Set();
    for(const g of src){
     const p=profiles.find(p=>p.k===g.k);if(!p)continue;
     const steps=p.steps.map(s=>({group:src.find(x=>x.k===s.k),gate:s.gate})).filter(s=>s.group&&s.group!==g);
@@ -301,7 +410,7 @@ const MWTech=(()=>{
    return targets
   }
   async function manage(sel,input,bar){
-   const dialogMap=shell.map?.id,path=profileKey(),key=sel.value,raw=groups(lists.shown('unit')||[]);
+   const dialogMap=shell.map?.id,path=profileKey(),key=sel.value,raw=sources(lists.shown('unit')||[]);
    const base=raw.find(x=>x.k===key);if(!base||!key)return;
    const profiles=records(),own=profiles.find(x=>x.k===key),others=profiles.filter(x=>x.k!==key);
    const busy=new Set(others.flatMap(p=>[p.k,...p.steps.map(s=>s.k)]));
@@ -318,9 +427,9 @@ const MWTech=(()=>{
    function commit(value){
     if(dialogMap!==shell.map?.id||path!==profileKey()||!bar.isConnected){dlg.close();return}
     try{
-     const updated=value.map(normalize),dest=updated.find(p=>p.k===key||p.steps.some(s=>s.k===key))?.k??key;
+     const updated=value,dest=updated.find(p=>p.k===key||p.steps.some(s=>s.k===key))?.k??key;
      remember(updated,key,dest);set(dest);
-     if(dest!==key)notify('Branch order · Orc → Black Armor → Chaos')
+     if(dest!==key)notify('Branch order updated')
     }catch{error.textContent='Could not save settings.'}
    }
    $('footer').append(btn('Reset',()=>{steps=[];name.value=base.name;draw()}),btn('Cancel',()=>dlg.close()),Object.assign(el('button','mwApply','Apply'),{type:'submit'}));
@@ -347,12 +456,10 @@ const MWTech=(()=>{
      up.disabled=!i;up.title='Move branch up';
      row.append(el('span','',String(i+1)),suffix,tech,up,btn('Remove',()=>{steps.splice(i,1);draw()}));panel.append(row)
     });
-    if(steps.length===2&&family.every(k=>key===k||steps.some(s=>s.k===k)))$('.mwBase').textContent='Branch order · Orc → Black Armor → Chaos';
-    else $('.mwBase').textContent='Base group · '+base.name+' ('+base.items.length+')';
+
+    $('.mwBase').textContent='Base group · '+base.name+' ('+base.items.length+')';
     let avail=possible.find(x=>!steps.some(s=>s.k===x.k));
     if(avail)actions.append(btn('+ Merge group',()=>{steps.push({k:avail.k,gate:''});draw()}));
-    if(family.includes(key)&&family.filter(k=>k!==key).every(k=>possible.some(x=>x.k===k))&&['R016','Roch'].every(id=>upgrades.some(x=>x.id===id)))
-     actions.append(btn('Orc → Black Armor → Chaos',()=>{steps=family.filter(k=>k!==key).map(k=>({k,gate:k==='orc'?'':k==='chaos'?'Roch':'R016'}));if(norm(name.value.trim())===key)name.value='Orc';draw()},'mwPreset'))
    }
    draw()
   }
@@ -362,12 +469,24 @@ const MWTech=(()=>{
    let [sel,input,next,minus,reset,plus,refresh,poster]=bar.querySelectorAll('select,input,button');
    poster.textContent=compact?'Detailed view':'Poster view';
    poster.onclick=()=>{compact=!compact;save('poster',compact?'1':'0');poster.textContent=compact?'Detailed view':'Poster view';position.clear();R(revision,G(revision)+1)};
+   const tableMode=btn(matrix?'Back to tree':'Production',()=>{
+    matrix=!matrix;save('matrix',matrix?'1':'0');tableMode.textContent=matrix?'Back to tree':'Production';
+    poster.hidden=matrix;position.clear();R(revision,G(revision)+1)
+   });
+   poster.hidden=matrix;bar.append(tableMode);
    input.value=search;reset.textContent=zoom+' %';
-   function resize(z){zoom=Math.max(60,Math.min(220,z));save('zoom',zoom);reset.textContent=zoom+' %';view?.scale()}
+   function resize(z,pointer=false){
+    const sc=pointer?null:view?.scroll,old=zoom;
+    const restore=matrix?view?.anchor?.():null;
+    const rect=sc?.querySelector('.mwBoard')?.getBoundingClientRect(),frame=sc?.getBoundingClientRect();
+    zoom=Math.max(60,Math.min(220,z));save('zoom',zoom);reset.textContent=zoom+' %';view?.scale();
+    if(restore){if(old!==zoom)restore();return}
+    if(rect&&frame)sc.scrollBy((frame.left+frame.width/2-rect.left)*(zoom/old-1),Math.max(0,frame.top-rect.top)*(zoom/old-1))
+   }
    resizeTree=resize;
    reset.title='Ctrl + wheel to zoom · Ctrl + drag to pan · Click to reset to 100%';
    minus.onclick=()=>resize(zoom-10);plus.onclick=()=>resize(zoom+10);reset.onclick=()=>resize(100);
-   refresh.onclick=()=>{cache.clear();R(revision,G(revision)+1)};
+   refresh.onclick=()=>{discovery=null;cache.clear();R(revision,G(revision)+1)};
    sel.onchange=()=>{focus='';search=input.value='';choice=sel.value;save('race',choice);R(revision,G(revision)+1)};
    input.oninput=()=>{search=input.value;view?.find(false)};input.onkeydown=e=>{if(e.key==='Enter')view?.find(true);if(e.key==='Escape'){search=input.value='';view?.find(false)}};
    next.onclick=()=>view?.find(true);
@@ -403,7 +522,7 @@ const MWTech=(()=>{
    t(()=>{
     let entries=lists.shown('unit')||[];
     G(revision);let all=grouped(entries);
-    sel.replaceChildren(...all.map(g=>new Option(g.name+' ('+g.items.length+')',g.k)));
+    sel.replaceChildren(...all.map(g=>new Option(g.name+(g.auto?' · detected':' ('+g.items.length+')'),g.k)));
     let pick=selected(all);if(pick)sel.value=pick.k;organize.disabled=!pick?.k;
     const data=records(),h=historyFor(data);
     apart.hidden=!pick?.phases;
@@ -416,7 +535,7 @@ const MWTech=(()=>{
    })
   }
   function selected(all){
-   const wanted=choice??pref('race','dwarf');return all.find(g=>g.k===wanted||g.phases?.some(s=>s.group.k===wanted))??all.find(g=>g.k&&g.items.some(building))??all[0]
+   const wanted=choice??pref('race','dwarf');return all.find(g=>(choice!=null||!all.some(t=>t.auto)||g.auto||g.items.some(building))&&(g.k===wanted||g.phases?.some(s=>s.group.k===wanted)))??all.find(g=>g.k&&g.items.some(building))??all[0]
   }
   function stage(anchor){
    const root=el('section','mwPage');mount(anchor,root);
@@ -426,12 +545,19 @@ const MWTech=(()=>{
     let live=true;
     Ze(()=>{
      if(cacheKey!==key){cacheKey=key;cache.clear();position.clear();focus=''}
+     if(entries?.length&&discovery?.key!==key){
+      root.replaceChildren(el('div','mwWait','Lecture des factions et des buildings principaux…'));
+      if(discovery?.pending!==key){
+       discovery={pending:key};discover(entries,key).catch(()=>{if(key===stamp()){discovery={key,levels:defaults,trees:[]};R(revision,G(revision)+1)}})
+      }
+      return
+     }
      const group=selected(grouped(entries||[]));
      view=null;
      root.oncontextmenu=null;root.replaceChildren(el('div','mwWait',error||(!group&&entries?'No units':'Reading buildings…')));
      if(group)load(group,key,root,()=>live&&key===stamp()).catch(ex=>{if(live)root.replaceChildren(el('div','mwWait',String(ex.message||ex)))})
     });
-    return ()=>{live=false;view=null}
+    return ()=>{live=false;view?.dispose();view=null}
    })
   }
   async function load(g,key,root,live){
@@ -444,7 +570,19 @@ const MWTech=(()=>{
     if(!cache.has(k))cache.set(k,PY.object({kind,id}).then(obj=>{
      let result={};
      const fields=Yj(obj).fields;
+     if(kind==='upgrade'){
+      const indexed=fields.filter(f=>['greq','grqc','gar1','gnam'].includes(f.id));
+      const count=Number(fields.find(f=>f.id==='glvl')?.value)||Math.max(1,...indexed.map(f=>Number(f.level)||1));
+      const split=f=>String(f.value).split(',').map(r=>r.trim());
+      result.stages=Array.from({length:Math.min(count,100)},(_,j)=>{
+       const read=k=>indexed.filter(f=>f.id===k&&(Number(f.level)||1)===j+1).flatMap(split);
+       const art=k=>String((indexed.find(f=>f.id===k&&Number(f.level)===j+1)||indexed.find(f=>f.id===k&&!Number(f.level)))?.value||'').trim().replace(/^[_-]$/,'');
+       return {ids:read('greq'),amounts:read('grqc'),icon:art('gar1'),name:art('gnam')}
+      });
+      result.firstReq=result.stages[0]?.ids.filter(r=>r&&r!=='_'&&r!=='-')||[]
+     }
      if(kind==='ability'){
+      result.amounts=String(fields.find(f=>f.id==='arqa')?.value||'').split(',').map(v=>Number(v)||1);
       // Unit references used by summon spells, excluding morph and transport fields.
       const summons=new Set(['hwe1','uin4','osf1','efnu','raiu','ndc2','nsl1','ulsu','nbau','esvu','hwdu','ndou','nsyu','nfyu']);
       const levels=Number(fields.find(f=>f.id==='alev')?.value);
@@ -453,73 +591,58 @@ const MWTech=(()=>{
      }
      for(let f of fields){
       if(f.id==='cha1')f={...f,id:'Cha1'};
-      if(!['Cha1','areq','utyp','utra','uupt','ures','ureq','ubui','useu','usei','upgr','uabi','udep','greq','arqa','urev','uhab'].includes(f.id))continue;
-      let ids=f.value.split(',').map(s=>s.trim()).filter(s=>s&&s!=='_'&&s!=='-');
+      if(!['ugol','ulum','urqa','Cha1','areq','umki','utyp','uaen','ufma','utra','uupt','ures','ureq','ubui','useu','usei','upgr','uabi','udep','greq','arqa','urev','uhab'].includes(f.id))continue;
+      let ids=String(f.value).split(',').map(s=>s.trim()).filter(s=>s&&s!=='_'&&s!=='-');
+      if(f.id==='urqa'){result.urqa=String(f.value).split(',').map(v=>Number(v)||1);continue}
       result[f.id]=[...new Set([...(result[f.id]||[]),...ids])]
      }
      return result
     }));
     return cache.get(k)
    };
+   const allow=g.phases?null:g.allow;
+   function scope(f){
+    if(!allow)return f;
+    const copy={...f};
+    for(const k of ['utra','ubui','uupt','useu','ures'])if(f[k])copy[k]=f[k].filter(id=>allow.has(id));
+    return copy
+   }
    const facts=new Map,queue=g.items.slice().sort((a,b)=>Number(building(b))-Number(building(a)));
    let fails=0,total=queue.length;
    async function worker(){
     while(queue.length&&live()){
      let x=queue.shift();
-     try{facts.set(x.id,await get(x.id))}catch{fails++}
+     try{facts.set(x.id,scope(await get(x.id)))}catch{fails++}
      if(live()&&facts.size%6===0){root.firstChild.textContent=g.name+' · '+facts.size+' / '+total;await new Promise(r=>setTimeout(r,0))}
     }
    }
    await Promise.all([worker(),worker(),worker()]);
    if(!live())return;
    let F=id=>facts.get(id)||{};
-   let buildings=g.items.filter(x=>building(x)||['utra','ures','uupt','useu'].some(k=>F(x.id)[k]?.length));
+   const roster=new Set(g.items.flatMap(x=>[...F(x.id).utra||[],...F(x.id).useu||[]]));
+   for(const u of roster)for(const t of F(u).uupt||[])roster.add(t);
+   let buildings=g.items.filter(x=>building(x)||(!roster.has(x.id)&&['utra','ures','uupt','useu'].some(k=>F(x.id)[k]?.length)));
       // Follow actual upgrade links. Only a worker or main may pull a hall
    // from another suffix into the poster; never alter the Objects folders.
    const phases=g.phases||[],branches=new Map,rawChanges=[],changes=[],research=new Map,intermediate=new Set;
    phases.forEach((s,i)=>s.group.items.forEach(x=>branches.set(x.id,i)));
-   if(phases.length||g.k){
-    const ids=[...new Set(phases.map(s=>s.gate).filter(Boolean))];
-    for(const id of ids)if(find(id,'upgrade'))try{research.set(id,await get(id,'upgrade'))}catch{fails++}
-    if(!live())return;
-    // Only draw transformations exposed by an actual ability on the source.
-    const abilities=[...new Set(g.items.flatMap(x=>F(x.id).uabi||[]))].filter(id=>{
-     const a=find(id,'ability');return a&&(/^Sca/i.test(a.baseId||id)||a.baseId!=null)
-    });
-    const data=new Map();
-    async function readAbility(){
-     while(abilities.length&&live()){
-      const id=abilities.shift();
-      try{data.set(id,await get(id,'ability'))}catch{}
-     }
-    }
-    await Promise.all([readAbility(),readAbility(),readAbility()]);
-    if(!live())return;
-    for(const x of g.items)for(const id of F(x.id).uabi||[]){
-     const a=data.get(id);
-     for(const to of a?.Cha1||[]){
-      if(!byId.has(to)||to===x.id)continue;
-      if(!rawChanges.some(c=>c.from===x.id&&c.to===to&&c.ability===id))rawChanges.push({from:x.id,to,ability:id,requires:a.areq||[]})
-     }
-    }
-   }
    const roman=['','I','II','III','IV'];
    const tierOf=id=>/^TWN[1-4]$/.test(id)?+id[3]:0;
    const stock=[['htow','hkee','hcas'],['ogre','ostr','ofrt'],['etol','etoa','etoe'],['unpl','unp1','unp2'],['nctl','ncta','ncte'],['nntt']];
    const base=id=>find(id)?.baseId||id;
    const stockTier=id=>Math.max(0,...stock.map(chain=>chain.indexOf(base(id))+1));
-   const explicit=id=>Math.max(0,...(F(id).udep||[]).map(tierOf));
-   const hall=id=>stockTier(id)||explicit(id)||F(id).utyp?.some(v=>norm(v)==='townhall');
+   const explicit=id=>Math.max(0,...(F(id).udep||[]).map(tierOf))||tierOf(Object.keys(discovery?.levels||{}).find(k=>discovery.levels[k].includes(id))||'');
+   const hall=id=>id===g.main||stockTier(id)||explicit(id)||F(id).utyp?.some(v=>norm(v)==='townhall');
    const built=new Set(g.items.flatMap(x=>F(x.id).ubui||[]));
    async function fetchHall(id){
     if(!find(id))return false;
-    if(!facts.has(id))try{facts.set(id,await get(id))}catch{return false}
+    if(!facts.has(id))try{facts.set(id,scope(await get(id)))}catch{return false}
     return true
    }
    // Follow construction and building upgrades, without importing another named faction.
    if(g.k){
     const allowed=new Set([g.k,...phases.map(p=>p.group.k)]);
-    const eligible=x=>x&&(!label(x)||allowed.has(norm(label(x))));
+    const eligible=x=>x&&(!allow||allow.has(x.id))&&(g.auto||!label(x)||allowed.has(norm(label(x))));
     const pending=new Set([...built,...buildings.flatMap(b=>F(b.id).uupt||[])]);
     async function producers(b){
      for(const id of F(b.id).utra||[]){
@@ -574,7 +697,7 @@ const MWTech=(()=>{
      }
      const start=explicit(rootId)||stockTier(rootId)||1;
      const trainsBuilder=F(rootId).utra?.some(u=>byId.has(u)&&F(u).ubui?.length);
-     const score=path.length*20+(g.items.some(x=>x.id===rootId)?12:0)+(built.has(rootId)?6:0)+(trainsBuilder?8:0)+(start===1?5:0);
+     const score=(rootId===g.main?200:0)+path.length*20+(g.items.some(x=>x.id===rootId)?12:0)+(built.has(rootId)?6:0)+(trainsBuilder?8:0)+(start===1?5:0);
      chains.push({path,score,start})
     }
     chains.sort((a,b)=>b.score-a.score);
@@ -592,6 +715,39 @@ const MWTech=(()=>{
     }
    }
    if(!live())return;
+   // Start after worker discovery. Follow references rather than suffixes,
+   // rawcode prefixes, phase order or similarity between names.
+   if(g.k||phases.length){
+    const visited=new Set(),pending=new Set([...byId.keys(),...buildings.map(x=>x.id)]);
+    const enqueue=id=>{if(find(id)&&!visited.has(id))pending.add(id)};
+    while(live()&&pending.size){
+     const layer=[...pending];pending.clear();
+     layer.forEach(id=>visited.add(id));
+     async function scan(){
+      while(live()&&layer.length){
+       const from=layer.shift(),x=find(from);
+       if(!x||!await fetchHall(from))continue;
+       byId.set(from,x);
+       const f=F(from);
+       if(building(x)&&!buildings.some(b=>b.id===from))buildings.push(x);
+       for(const child of [...f.utra||[],...f.useu||[],...f.uupt||[]])enqueue(child);
+       for(const ability of new Set([...(f.uabi||[]),...(f.uhab||[])])){
+        if(!live()||!find(ability,'ability'))continue;
+        let a;
+        try{a=await get(ability,'ability')}catch{fails++;continue}
+        for(const to of a.Cha1||[]){
+         if(to===from||!find(to))continue;
+         enqueue(to);
+         rawChanges.push({from,to,ability,requires:a.areq||[],amounts:a.amounts||[]})
+        }
+       }
+      }
+     }
+     await Promise.all([scan(),scan(),scan()])
+    }
+    if(!live())return;
+    rawChanges.sort((a,b)=>sort(a.from,b.from)||sort(a.ability,b.ability)||sort(a.to,b.to))
+   }
    const resolve=id=>halls.get(tierOf(id))||id;
    const needs=f=>[...new Set([...f.ureq||[],...f.greq||[],...f.areq||[]].map(resolve))];
    const members=[...new Set([...byId.keys(),...tiers.keys()])].map(id=>find(id)).filter(Boolean);
@@ -614,18 +770,125 @@ const MWTech=(()=>{
    }
    function acquired(id){
     const set=new Set(id?[id]:[]);
-    for(const key of set)for(const req of research.get(key)?.greq||[])set.add(req);
+    for(const key of set)for(const req of research.get(key)?.firstReq||[])set.add(req);
     return set
    }
-   const outgoing=new Map;
-   for(const c of rawChanges){
+   const closure=(ids,amounts)=>{
+    const ranks=new Map,queue=[];
+    function add(ids=[],amounts=[]){
+     ids.forEach((key,i)=>{
+      const rank=Number(amounts[i])||1;
+      if(key&&key!=='_'&&key!=='-'&&rank>(ranks.get(key)||0)){
+       ranks.set(key,rank);queue.push(key)
+      }
+     })
+    }
+    add(ids,amounts);
+    for(const key of queue){
+     const f=research.get(key);
+     if(f?.stages)for(const step of f.stages.slice(0,ranks.get(key)))add(step.ids,step.amounts);
+     else add(f?.greq||F(key).ureq,F(key).urqa)
+    }
+    return ranks
+   };
+   function annotate(c){
     const req=c.requires.filter(id=>find(id,'upgrade'));
-    c.gate=req.find(id=>req.every(r=>acquired(id).has(r)))||req.find(id=>gates.has(id))||req[0]||phases[branches.get(c.to)]?.gate;
-    if(!outgoing.has(c.from))outgoing.set(c.from,[]);
-    outgoing.get(c.from).push(c)
+    c.gates=req;
+    c.gate=req.find(id=>req.every(r=>acquired(id).has(r)))||req[0];
+    c.proof=closure(c.requires,c.amounts);
+    return c
    }
+   const implies=(later,earlier)=>earlier.gate&&earlier.requires.every((r,i)=>
+    (later.proof.get(r)||0)>=(earlier.amounts[i]||1));
+   const earlierThan=(a,b)=>implies(b,a)&&!implies(a,b);
+   const bucket=(map,id,c)=>{if(!map.has(id))map.set(id,[]);map.get(id).push(c)};
+   // Keep declared transitions intact. Resolve only the display graph.
+   const converging=new Map,proposed=rawChanges.map(annotate);
+   for(const c of proposed)if(c.gate)bucket(converging,c.to,c);
+   const families=[];
+   for(const entries of converging.values()){
+    const groups=new Map;
+    for(const c of entries)bucket(groups,JSON.stringify([base(c.from),known.has(c.from),[...c.proof].sort()]),c);
+    for(const group of groups.values())if(new Set(group.map(c=>c.from)).size>1)families.push(group)
+   }
+   // Look for evidence of missing stages only for convergent families.
+   const targets=new Set(families.flat().map(c=>c.from)),evidence=new Map;
+   if(targets.size){
+    const catalog=lists.of?.('ability')||lists.shown?.('ability')||[];
+    const used=new Set(rawChanges.map(c=>c.ability));
+    const templates=new Set(catalog.filter(x=>used.has(x.id)).map(x=>x.baseId||x.id));
+    const pool=catalog.filter(x=>!used.has(x.id)&&(x.baseId||templates.has(x.id)||/^Sca|^Acha|^Sbsk/i.test(x.id)));
+    async function readTargets(){
+     while(pool.length&&live()){
+      const ability=pool.pop().id;
+      try{
+       const f=await get(ability,'ability');
+       for(const to of f.Cha1||[])if(targets.has(to)&&f.areq?.length)
+        bucket(evidence,to,annotate({to,ability,inferred:true,requires:f.areq,amounts:f.amounts||[]}))
+      }catch{fails++}
+     }
+    }
+    await Promise.all([readTargets(),readTargets(),readTargets()]);
+    if(!live())return
+   }
+   for(const group of families){
+    const ids=[...new Set(group.map(c=>c.from))],final=group[0],steps=[];
+    // A single origin and a strict order are required. No dependency
+    // between gates means parallel branches, even with identical names.
+    const origins=[];
+    for(const id of ids){
+     const incoming=rawChanges.filter(c=>c.to===id&&ids.includes(c.from));
+     const candidates=(incoming.length?incoming:evidence.get(id)||[]).filter(c=>earlierThan(c,final));
+     if(!candidates.length)origins.push(id);
+     else if(candidates.length===1)steps.push(candidates[0]);
+    }
+    if(origins.length!==1||steps.length!==ids.length-1)continue;
+    const rootId=origins[0];
+    if(rootId!==base(rootId)&&branches.get(rootId)!==0&&!steps.some(c=>c.from===rootId))continue;
+    if(steps.some(a=>steps.some(b=>a!==b&&!earlierThan(a,b)&&!earlierThan(b,a))))continue;
+    steps.sort((a,b)=>earlierThan(a,b)?-1:earlierThan(b,a)?1:0);
+    const additions=[];
+    let prev=rootId;
+    for(const step of steps){
+     if(step.from&&step.from!==prev)break;
+     if(step.inferred){
+      const phase=phases[branches.get(step.to)]?.gate;
+      if(phase&&!step.gates.includes(phase))break;
+      if(rawChanges.some(c=>c.to===step.to||c.from===prev&&c.to!==final.to&&earlierThan(c,final)))break;
+      additions.push({...step,from:prev})
+     }
+     prev=step.to
+    }
+    if(prev===steps.at(-1)?.to)for(const step of additions)
+     if(!proposed.some(c=>c.from===step.from&&c.to===step.to))proposed.push(step)
+   }
+   // Conditional transitive reduction. A shortcut is redundant only if
+   // another route starts strictly earlier and every step is guaranteed.
+   const graph=new Map,outgoing=new Map;
+   for(const c of proposed)bucket(graph,c.from,c);
+   function shortcut(edge){
+    if(!edge.gate)return false;
+    const seen=new Set([edge.from]);
+    for(const id of seen){
+     for(const c of graph.get(id)||[]){
+      if(c===edge||!implies(edge,c))continue;
+      if(id===edge.from&&(c.to===edge.to||!earlierThan(c,edge)))continue;
+      if(c.to===edge.to)return true;
+      seen.add(c.to)
+     }
+    }
+    return false
+   }
+   // Remove one edge at a time so two paths in a cycle cannot both
+   // use the other as proof and leave the destination disconnected.
+   const progression=[];
+   for(const c of proposed){
+    if(shortcut(c))graph.set(c.from,graph.get(c.from).filter(x=>x!==c));
+    else progression.push(c)
+   }
+   for(const c of progression)bucket(outgoing,c.from,c);
    const projected=[];
-   for(const c of rawChanges){
+   for(const c of progression){
     const have=acquired(c.requires.includes(c.gate)?c.gate:null),path=[c],seen=new Set([c.from,c.to]);
     let to=c.to;
     while(!known.has(c.from)&&!known.has(to)&&!attached.has(to)){
@@ -634,7 +897,7 @@ const MWTech=(()=>{
      const next=options[0];
      if(seen.has(next.to)){path.length=1;to=c.to;break}
      if(known.has(next.to)||!next.requires.length||
-        !next.requires.every(r=>find(r,'upgrade')&&have.has(r)))break;
+        !next.requires.every((r,i)=>find(r,'upgrade')&&have.has(r)&&(next.amounts[i]||1)<=1))break;
      path.push(next);seen.add(next.to);to=next.to
     }
     projected.push({...c,to,path})
@@ -644,7 +907,10 @@ const MWTech=(()=>{
     if(!endpoints.has(step.from))intermediate.add(step.from);
    for(const c of projected)if(!intermediate.has(c.from))changes.push(c);
    const trace=c=>c.from+c.path.map(s=>' → '+s.to+' ('+[s.ability,...s.requires].join(', ')+')').join('');
-   for(const c of changes)if(known.has(c.from)&&known.has(c.to)&&branches.get(c.to)>branches.get(c.from)&&!edges.some(e=>e.from===c.from&&e.to===c.to))edges.push({...c,morph:true});
+   for(const c of changes)if(known.has(c.from)&&known.has(c.to)){
+    edges=edges.filter(e=>e.from!==c.from||e.to!==c.to||e.up||e.morph);
+    if(!edges.some(e=>e.from===c.from&&e.to===c.to))edges.push({...c,morph:true})
+   }
    // A prerequisite sets a minimum tier. Only an upgrade advances one row.
    const builders=new Map,producers=new Map;
    function index(map,key,id){if(!map.has(key))map.set(key,[]);map.get(key).push(id)}
@@ -658,6 +924,23 @@ const MWTech=(()=>{
     try{const r=await get(id,'upgrade');research.set(id,r);for(const dep of needs(r))techs.add(dep)}catch{fails++}
     if(!live())return
    }
+   // A forced morph retires the source. When both forms advertise the
+   // same upgrade, keep the later route only if its gate is mandatory.
+   const mandatory=id=>closure(F(id).ureq,F(id).urqa);
+   function superseded(from,to){
+    const req=mandatory(to),seen=new Set([from]);
+    let id=from;
+    for(;;){
+     const options=changes.filter(c=>c.from===id&&c.gate&&c.requires.every((r,i)=>(req.get(r)||0)>=(c.amounts[i]||1)));
+     const targets=new Set(options.map(c=>c.to));
+     if(!targets.size)return id!==from;
+     if(targets.size!==1)return false;
+     id=options[0].to;
+     if(id===to||seen.has(id))return false;
+     seen.add(id)
+    }
+   }
+   edges=edges.filter(e=>!e.up||!superseded(e.from,e.to));
    const lower=id=>Math.max(0,tierOf(id)-1,rank.get(id)||0);
    const upper=Math.max(3,...tiers.values());
    const origins=new Map;
@@ -674,8 +957,9 @@ const MWTech=(()=>{
     let changed=false;
     for(const [id,f] of objects){
      if(tiers.has(id))continue;
-     const phase=branches.get(id)||0,gate=phases[phase]?.gate;
-     let value=Math.max(0,...needs(f).map(lower),gate?lower(gate):phase);
+     const incoming=changes.filter(c=>c.to===id);
+     let value=Math.max(0,...needs(f.firstReq?{greq:f.firstReq}:f).map(lower));
+     if(incoming.length&&!builders.has(id)&&!producers.has(id))value=Math.max(value,Math.min(...incoming.map(c=>Math.max(lower(c.from),...c.requires.map(r=>lower(resolve(r)))))));
      const parents=origins.get(id);
      if(parents?.length)value=Math.max(value,Math.min(...parents.map(lower))+1);
      const sources=known.has(id)?builders.get(id):producers.get(id);
@@ -718,7 +1002,9 @@ const MWTech=(()=>{
    const arrows=(layout?.arrows||[]).map(({from,to})=>({from,to,custom:true}));
    const signature=e=>JSON.stringify([e.from,e.to,e.custom?'custom':e.source?'pair':e.up?'up':e.morph?'morph':'req']);
    const parked={...layout?.parked},hidden=new Set(layout?.hidden||[]);
-   const pairs=(layout?.pairs||[]).map(p=>p.slice());
+   const savedPairs=(layout?.pairs||[]).map(p=>p.slice());
+   const redundant=p=>changes.some(c=>p.includes(c.from)&&p.includes(c.to));
+   const pairs=savedPairs.filter(p=>!redundant(p));
    const owner=id=>Object.keys(parked).find(k=>parked[k].includes(id));
    const absent=id=>hidden.has(id)||!!owner(id);
    const paired=id=>pairs.filter(p=>p.includes(id)).map(p=>p[0]===id?p[1]:p[0]);
@@ -784,9 +1070,9 @@ const MWTech=(()=>{
     if(!live())return;
     if(place&&place!==true){if(value)place[id]=value;else delete place[id]}
     const data=records().filter(p=>p.k!==layoutKey);
-    if(place&&(extraRows.length||omitted.size||Object.keys(moves).length||Object.keys(pins).length||Object.keys(parked).length||hidden.size||pairs.length||Object.keys(columns).length||arrows.length||muted.size))
-     data.push({k:layoutKey,name:'',steps:[],extraRows,rows:moves,units:pins,omitted:[...omitted],parked,hidden:[...hidden],removed,pairs,columns,origin:mid,arrows:arrows.map(({from,to})=>({from,to})),muted:[...muted]});
-    position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width]);
+    if(place&&(extraRows.length||omitted.size||Object.keys(moves).length||Object.keys(pins).length||Object.keys(parked).length||hidden.size||pairs.length||savedPairs.some(redundant)||Object.keys(columns).length||arrows.length||muted.size))
+     data.push({k:layoutKey,name:'',steps:[],extraRows,rows:moves,units:pins,omitted:[...omitted],parked,hidden:[...hidden],removed,pairs:[...pairs,...savedPairs.filter(redundant)],columns,origin:mid,arrows:arrows.map(({from,to})=>({from,to})),muted:[...muted]});
+    position.set(g.k,[scroll.scrollLeft-marginX,scroll.scrollTop-marginY,width]);
     remember(data,g.k,g.k);R(revision,G(revision)+1)
    }
    // Include units produced here even when filed under a different suffix.
@@ -805,16 +1091,58 @@ const MWTech=(()=>{
    }
    await Promise.all([loadTech(),loadTech(),loadTech()]);
    if(!live())return;
-   const direct=new Set(attached),derived=new Map,manual=new Map;
+   const neededTech=new Set([...research.keys(),...members.flatMap(u=>[...F(u.id).ureq||[],...matrix?F(u.id).upgr||[]:[]])]);
+   for(const id of neededTech){
+    if(!live())return;
+    if(!find(id,'upgrade'))continue;
+    if(!research.has(id))try{research.set(id,await get(id,'upgrade'))}catch{fails++}
+    for(const r of research.get(id)?.greq||[])neededTech.add(r)
+   }
+    // Levels form a monotone dependency graph. A lab offers a research;
+    // only the unit's own upgrade list assigns the benefit.
+    const level=new Map(tiers);
+    const lvl=id=>level.get(id)||tierOf(id)||1;
+    const labs=new Map,unlock=new Map,morphs=new Map;
+    for(const b of buildings)for(const id of F(b.id).ures||[])index(labs,id,b.id);
+    for(const c of changes)index(morphs,c.to,c);
+    for(const [id,f] of research)unlock.set(id,Array(f.stages?.length||1).fill(1));
+    const reqTier=(ids,amounts=[])=>Math.max(1,...ids.map((r,j)=>{
+     const ranks=unlock.get(r);
+     return ranks?ranks[Math.min(ranks.length,Math.max(1,+amounts[j]||1))-1]:lvl(resolve(r))
+    }));
+    for(let pass=0;pass<=facts.size+research.size;pass++){
+     let changed=false;
+     for(const [id,f] of research){
+      const ranks=unlock.get(id),sites=labs.get(id);
+      let floor=sites?.length?Math.min(...sites.map(lvl)):1;
+      for(let j=0;j<ranks.length;j++){
+       const stage=f.stages[j];
+       floor=Math.max(floor,reqTier(stage.ids,stage.amounts));
+       if(floor>ranks[j]){ranks[j]=floor;changed=true}
+      }
+      level.set(id,ranks[0])
+     }
+     for(const [id,f] of facts){
+      if(tiers.has(id))continue;
+      let v=Math.max(lvl(id),reqTier(f.ureq||[],f.urqa));
+      const paths=[];
+      for(const src of [origins.get(id),builders.get(id),producers.get(id)])if(src?.length)paths.push(...src.map(lvl));
+      for(const c of morphs.get(id)||[])paths.push(Math.max(lvl(c.from),lvl(c.gate),reqTier(c.requires,c.amounts)));
+      if(paths.length)v=Math.max(v,Math.min(...paths));
+      if(v>lvl(id)){level.set(id,v);changed=true}
+     }
+     if(!changed)break
+    }
+   const derived=new Map,manual=new Map;
    for(const b of visibleBuildings){
     const queue=[...F(b.id).utra||[],...F(b.id).useu||[]],seen=new Set(queue),list=[];
     for(const from of queue)for(const c of changes){
-     if(c.from!==from||seen.has(c.to)||known.has(c.to)||direct.has(c.to))continue;
-     seen.add(c.to);queue.push(c.to);attached.add(c.to);
+     if(c.from!==from||known.has(c.to)||!find(c.to))continue;
+     if(!seen.has(c.to)){seen.add(c.to);queue.push(c.to);attached.add(c.to)}
      const gate=c.gate;
      if(gate&&!research.has(gate))try{research.set(gate,await get(gate,'upgrade'))}catch{fails++}
      if(!live())return;
-     const tier=Math.max(0,...needs(research.get(gate)||{}).map(i=>tiers.get(i)||tierOf(i)));
+     const tier=Math.max(lvl(b.id),lvl(from),reqTier(c.requires,c.amounts));
      list.push({...c,gate,tier})
     }
     if(list.length)derived.set(b.id,list)
@@ -848,7 +1176,7 @@ const MWTech=(()=>{
    root.innerHTML='<div class="mwBanner"><h2></h2><div class="mwLegend"><b>━━▶ Upgrade</b><span>┄┄▶ Requirements</span><span class="mwGold">◆ Research</span></div><div class="mwNote"></div></div><div class="mwBody"><div class="mwScroll" tabindex="0"><div class="mwSize"><div class="mwBoard"></div></div></div><aside class="mwDetails" hidden></aside></div>';
    const $=q=>root.querySelector(q),board=$('.mwBoard'),scroll=$('.mwScroll'),size=$('.mwSize'),info=$('.mwDetails'),note=$('.mwNote');
    $('h2').textContent=g.name;
-   const summary=visibleBuildings.length+' buildings · '+g.items.length+' objects'+(fails?' · '+fails+' unavailable objects':'');
+   const summary=visibleBuildings.length+' buildings · '+(g.auto?members.length:g.items.length)+' objects'+(fails?' · '+fails+' unavailable objects':'');
    note.textContent=summary;
    const lookup=(id,kind)=>find(id,kind)||{name:({TWN1:'Town Hall I',TWN2:'Town Hall II',TWN3:'Town Hall III',TWN4:'Town Hall IV'})[id]||id,id};
    const nodes=new Map;
@@ -859,14 +1187,15 @@ const MWTech=(()=>{
     if(url){let img=el('img');img.alt='';img.onerror=()=>img.remove();img.src=url;wrap.append(img)}
     return wrap
    }
-   function link(id,kind='unit',big=false){
-    let x=lookup(id,kind),b=btn('',()=>{neutralLinks=false;details(id,kind)},'mwLink'+(big?' mwMain':'')+(kind==='upgrade'?' mwGold':''));
+   function link(id,kind='unit',big=false,rank=1){
+    const entry=lookup(id,kind),stage=kind==='upgrade'&&research.get(id)?.stages?.[rank-1];
+    let x=stage?{...entry,name:stage.name||entry.name,...(stage.icon?{icon:stage.icon,iconModes:null}:{})}:entry,b=btn('',()=>{neutralLinks=false;details(id,kind)},'mwLink'+(big?' mwMain':'')+(kind==='upgrade'?' mwGold':''));
     b.setAttribute('aria-label',(x.name||id)+' · '+id);b.dataset.key=kind+':'+id;b.dataset.search=norm([x.name,x.id,x.suffix].join(' '));
     b.title=[x.name,x.suffix,id].filter(Boolean).join(' · ');
     b.append(picture(x),el('span','mwName',x.name||id));
     const level=kind==='unit'&&tiers.get(id);
     const stepInfo=kind==='unit'&&phases[branches.get(id)];
-    if(stepInfo){b.title+=' · '+stepInfo.group.name;if(big||!compact)b.append(el('span','mwPhaseName',stepInfo.group.name))}
+    if(stepInfo){b.title+=' · '+stepInfo.group.name;if(matrix||big||!compact)b.append(el('span','mwPhaseName',stepInfo.group.name))}
     if(level)b.append(el('span','mwTier','Tier '+roman[level]));
     const needed=kind==='unit'&&Math.max(0,...(F(id).ureq||[]).map(tierOf));
     if(needed&&halls.has(needed)){
@@ -977,7 +1306,7 @@ const MWTech=(()=>{
     board.classList.toggle('mwNeutral',neutralLinks);
     for(let b of board.querySelectorAll('.mwLink'))b.classList.toggle('mwActive',b.dataset.key===kind+':'+id);
     if(!id){selected=null;paintRelations()}
-    const marked=target=>kind==='upgrade'&&phases[branches.get(target)]?.gate===id;
+    const marked=target=>kind==='upgrade'&&changes.some(c=>c.to===target&&c.gates.includes(id));
     for(let b of board.querySelectorAll('.mwLink'))b.classList.toggle('mwUnlocked',b.dataset.key.startsWith('unit:')&&marked(b.dataset.key.slice(5)));
     for(let line of board.querySelectorAll('path[data-from]'))line.classList.toggle('mwLit',!neutralLinks&&(kind==='unit'&&(line.dataset.from===id||line.dataset.to===id)||line.dataset.morph==='1'&&marked(line.dataset.to)))
     for(const p of board.querySelectorAll('path.mwLit'))p.parentNode.parentNode.append(p.parentNode);
@@ -999,9 +1328,9 @@ const MWTech=(()=>{
     try{
      let f=await get(id,kind);if(!live()||token!==active)return;
      selected=relationsFor(id,kind,f);roleLegend();section('Requirements',[...selected.req],'tech');production();
-     if(kind==='ability')section('Summons',f.spawn.map(t=>t.id),'unit');
+     if(kind==='ability')section('Invocations',f.spawn.map(t=>t.id),'unit');
      if(kind==='unit'){
-      section('Summons',summons.filter(s=>s.hero===id).flatMap(s=>s.units.map(t=>t.id)),'unit');
+      section('Invocations',summons.filter(s=>s.hero===id).flatMap(s=>s.units.map(t=>t.id)),'unit');
       section('Summoned by',summons.filter(s=>s.units.some(t=>t.id===id)).map(s=>s.hero),'unit');
       section('Visual associations',paired(id),'unit');
       section('Incoming arrow',arrows.filter(a=>a.to===id).map(a=>a.from),'unit');
@@ -1009,20 +1338,23 @@ const MWTech=(()=>{
       section('Original producer',[...derived].filter(([b,list])=>list.some(c=>c.to===id)).map(([b])=>b),'unit');
       section('Manual link',manual.has(id)?[manual.get(id)]:[...manual].filter(([u,b])=>b===id).map(([u])=>u),'unit');
       section('Unlocked forms',derived.get(id)?.map(c=>c.to),'unit');
-      section('Transformation research',[...new Set([...derived.values()].flat().filter(c=>c.to===id&&c.gate).map(c=>c.gate))],'upgrade');
+      section('Transformation research',[...new Set(changes.filter(c=>c.to===id).flatMap(c=>c.gates))],'upgrade');
       let branch=phases[branches.get(id)];
       if(branch?.gate)section('Branch research',[branch.gate],'upgrade');
+      section('Declared direct targets',rawChanges.filter(c=>c.from===id&&!changes.some(x=>x.from===id&&x.to===c.to)).map(c=>c.to),'unit');
+      for(const c of changes.filter(x=>x.inferred&&(x.from===id||x.to===id)))
+       info.append(el('p','mwGold','Inferred step · '+trace(c)+' · ability absent from the initial form.'));
       section('Transforms into',changes.filter(c=>c.from===id).map(c=>c.to),'unit');
       section('Transforms from',changes.filter(c=>c.to===id).map(c=>c.from),'unit');
-      section('Transformation ability',changes.filter(c=>c.from===id).map(c=>c.ability),'ability')
+      section('Transformation ability',rawChanges.filter(c=>c.from===id).map(c=>c.ability),'ability')
      }
      if(kind==='upgrade')for(let step of phases)if(step.gate===id)section('Branch · '+step.group.name,step.group.items.map(x=>x.id),'unit');
      if(kind==='upgrade'||kind==='ability'){
-      const morphs=changes.filter(c=>kind==='ability'?c.path.some(s=>s.ability===id):c.gate===id);
+      const morphs=kind==='ability'?rawChanges.filter(c=>c.ability===id):changes.filter(c=>c.gates.includes(id));
       section('Transforms from',morphs.map(c=>c.from),'unit');
       section('Transforms into',morphs.map(c=>c.to),'unit')
      }
-     const paths=changes.filter(c=>c.path.length>1&&(kind==='unit'?c.path.some(s=>s.from===id||s.to===id):kind==='ability'?c.path.some(s=>s.ability===id):c.gate===id));
+     const paths=changes.filter(c=>c.path.length>1&&(kind==='unit'?c.path.some(s=>s.from===id||s.to===id):kind==='ability'?c.path.some(s=>s.ability===id):c.gates.includes(id)));
      if(paths.length){
       const log=el('details','');
       log.append(el('summary','','Transformation steps'));
@@ -1032,21 +1364,22 @@ const MWTech=(()=>{
      if(kind==='unit'||kind==='upgrade')section('Research unlocked',[...research].filter(([key,value])=>needs(value).includes(id)).map(([key])=>key),'upgrade');
      const relations=[['uupt','Upgrades to','unit','Upgrades from'],['ubui','Builds','unit','Built by'],['utra','Trains','unit','Trained by'],['ures','Research','upgrade','Researched at'],['useu','Units sold','unit','Sold by'],['usei','Items sold','item','Sold by'],['upgr','Upgrades used','upgrade','Beneficiaries'],['uabi','Abilities','ability','Used by'],['uhab','Hero abilities','ability','Heroes'],['udep','Equivalents','unit','Equivalents']];
      for(let [k,title,type,reverse] of relations){
-      section(title,f[k],type);
-      if(kind===type&&kind!=='ability')section(reverse,members.filter(x=>F(x.id)[k]?.includes(id)).map(x=>x.id),'unit')
+      section(title,k==='uupt'?f[k]?.filter(to=>!superseded(id,to)):f[k],type);
+      if(kind===type&&kind!=='ability')section(reverse,members.filter(x=>F(x.id)[k]?.includes(id)&&(k!=='uupt'||!superseded(x.id,id))).map(x=>x.id),'unit')
      }
      if(kind==='unit'||kind==='upgrade')section('Required by',members.filter(x=>x.id!==id&&needs(F(x.id)).includes(id)).map(x=>x.id),'unit')
      paintRelations()
     }catch{if(token===active)info.append(el('p','','Object unavailable'))}
    }
-   if(phases.length){
+   if(!matrix&&changes.length)$('.mwLegend').append(el('span','mwPhaseName','━━▶ Transformation'));
+   if(!matrix&&changes.some(c=>c.inferred))$('.mwLegend').append(el('span','mwPhaseName','┄▶ Inferred'));
+   if(!matrix&&phases.length){
     const strip=el('div','mwFlow');
-    if(changes.length)$('.mwLegend').append(el('span','mwPhaseName','━━▶ Transformation'));
     phases.forEach((s,index)=>{
      if(index)strip.append(el('b','','→'));
      const cell=el('div','mwPhase');
      const go=btn(s.group.name+' · '+s.group.items.length,()=>{
-      const first=Array.from(board.querySelectorAll('.mwMain,.mwExtra .mwLink')).find(b=>branches.get(b.dataset.key.slice(5))===index);
+      const first=Array.from(board.querySelectorAll('.mwMain,.mwFamily .mwLink,.mwExtra .mwLink')).find(b=>branches.get(b.dataset.key.slice(5))===index);
       if(first){first.scrollIntoView({block:'center',inline:'center'});first.focus({preventScroll:true})}
      });
      cell.append(go);
@@ -1067,9 +1400,37 @@ const MWTech=(()=>{
    }
    board.classList.toggle('mwCompact',compact);
    const gap=46,step=(compact?156:224)+gap;
+   // Walk only Warcraft building upgrade links, never visual associations.
+   const roles=new Map,parents=new Map,towers=new Set;
+   for(const {id} of buildings){
+    const f=F(id),supply=Number(f.ufma?.[0]??0),attacks=Number(f.uaen?.[0]??0);
+    if(tiers.has(id))continue;
+    const abilities=(f.uabi||[]).flatMap(i=>[i,find(i,'ability')?.baseId]);
+    const mine=[id,base(id)].some(i=>i==='egol'||i==='ugol')||abilities.some(i=>i==='Aegm'||i==='Abgm');
+    const lumber=!hall(id)&&abilities.includes('Arlm');
+    const role=mine?'Goldmine':lumber&&f.ures?.length?'Research/Lumbermill':lumber?'Lumbermill':f.utra?.length?'Production':f.ures?.length?'Research':f.useu?.length?'':
+     f.usei?.length||f.umki?.length?'Shop':supply>0?'Farm':
+     supply===0&&[1,2,3].includes(attacks)?'Tower':'';
+    if(role)roles.set(id,role);
+    if(role==='Tower')towers.add(id);
+    if(!role&&!f.useu?.length&&supply===0)
+     for(const child of f.uupt||[])index(parents,child,id)
+   }
+   for(const id of towers)for(const parent of parents.get(id)||[]){
+    roles.set(parent,'Tower');towers.add(parent)
+   }
    function card(x){
     let f=F(x.id),node=el('article','mwCard');nodes.set(x.id,node);
-    node.append(link(x.id,'unit',true));
+    const title=link(x.id,'unit',true);
+    node.append(title,el('div','mwHeaderLine'));
+    if(!tiers.has(x.id)){
+     const role=roles.get(x.id);
+     if(role){
+      title.append(el('span','mwTier mwFunction'+(role.includes('/')?' mwDual':''),role));
+      title.title+=' · '+role;
+      title.setAttribute('aria-label',title.getAttribute('aria-label')+' · '+role)
+     }
+    }
     let external=needs(f).filter(i=>!known.has(i));
     if(external.length)node.append(el('div','mwRequires','Requires '+external.map(i=>lookup(i,find(i,'upgrade')?'upgrade':'unit').name).join(', ')));
     for(let [field,type] of [['utra','unit'],['useu','unit'],['ures','upgrade']]){
@@ -1085,11 +1446,14 @@ const MWTech=(()=>{
     if(forms.length){
      node.append(el('div','mwSub','Transformations'));
      const renderGate=(c,step='')=>{
-      if(!c.gate)return;
-      const tech=link(c.gate,'upgrade'),name=tech.querySelector('.mwName');
+      for(const id of c.gates.length?c.gates:[c.ability]){
+      const tech=link(id,c.gates.length?'upgrade':'ability'),name=tech.querySelector('.mwName');
+      const amount=c.amounts[c.requires.indexOf(id)]||1;
+      if(amount>1)name.textContent+=' · Lv. '+amount;
       tech.classList.add('mwGate');
       name.textContent=step+name.textContent+(c.tier?' · Tier '+roman[c.tier]:'');
       node.append(tech)
+      }
      };
      // Join only unambiguous consecutive steps. Keep branches as independent pairs.
      const next=new Map,previous=new Set;
@@ -1112,9 +1476,9 @@ const MWTech=(()=>{
       pair.title=chain.map(trace).join(' · ');
       pair.append(link(chain[0].from));
       chain.forEach((c,i)=>{
-       const arrow=el('span','mwStep',chain.length>2?'↓':'→');
+       const arrow=el('span','mwStep',c.inferred?'⇢':chain.length>2?'↓':'→');
        if(c.gate){
-        arrow.title=lookup(c.gate,'upgrade').name;
+        arrow.title=c.gates.map(r=>lookup(r,'upgrade').name).join(' + ');
         arrow.append(el('small','',String(i+1)))
        }
        pair.append(arrow,link(c.to))
@@ -1123,14 +1487,15 @@ const MWTech=(()=>{
       chain.forEach((c,i)=>renderGate(c,(i+1)+' · '))
      }
      const rest=forms.filter(c=>!used.has(c));
-     for(const gate of new Set(rest.map(c=>c.gate))){
-      const group=rest.filter(c=>c.gate===gate);
+     const key=c=>JSON.stringify([c.gates.length?c.gates:c.ability,c.amounts]);
+     for(const gate of new Set(rest.map(key))){
+      const group=rest.filter(c=>key(c)===gate);
       renderGate(group[0]);
       for(const c of group){
        let pair=el('div','mwPair'),a=link(c.from),b=link(c.to);
        pair.title=a.title+' → '+b.title;
-       if(c.path.length>1)pair.title+=' · '+trace(c);
-       pair.append(a,el('span','','→'),b);
+       if(c.inferred)pair.title='Inferred step · '+trace(c);else if(c.path.length>1)pair.title+=' · '+trace(c);
+       pair.append(a,el('span','',c.inferred?'⇢':'→'),b);
        node.append(pair)
       }
      }
@@ -1142,14 +1507,25 @@ const MWTech=(()=>{
      const spell=link(ability,'ability');spell.classList.add('mwGate');
      spell.querySelector('.mwName').textContent=lookup(hero,'unit').name+' · '+lookup(ability,'ability').name;
      node.append(spell);
-     const line=el('div','mwPair mwChain mwSummons');
-     if(shown.length>3)line.classList.add('mwLong');
-     for(const {id,level} of shown){
-      if(line.children.length)line.append(el('span','mwStep',shown.length>3?'↓':'→'));
-      const unit=link(id);unit.title+=' · Level '+level;
-      unit.append(el('small','mwSummonLevel','Lv. '+level));line.append(unit)
+     for(let start=0;start<shown.length;start+=4){
+      const part=shown.slice(start,start+4);
+      const line=el('div','mwPair mwChain mwSummons'+(part.length===4?' mwFour':''));
+      const names=[];
+      for(const {id,level} of part){
+       if(line.children.length)line.append(el('span','mwStep','→'));
+       const unit=link(id),name=unit.querySelector('.mwName').textContent;
+       names.push(name);
+       unit.title+=' · Level '+level;
+       unit.setAttribute('aria-label',unit.title);
+       unit.append(el('small','mwSummonLevel','Lv. '+level));line.append(unit)
+      }
+      node.append(line);
+      if(!compact&&part.length===4){
+       const same=names.every(n=>n===names[0]);
+       if(!same||!spell.textContent.includes(names[0]))
+        node.append(el('div','mwSummonNames',same?names[0]:names.map((n,i)=>part[i].level+' · '+n).join('   /   ')))
+      }
      }
-     node.append(line)
     }
     const users=[...manual].filter(([id,b])=>b===x.id);
     if(users.length)node.append(el('div','mwSub','Manual links'));
@@ -1158,9 +1534,15 @@ const MWTech=(()=>{
     }
     const relatives=paired(x.id).filter(i=>!absent(i));
     if(relatives.length){
-     node.append(el('div','mwAssoc','Associated with'));
-     for(const i of relatives){const r=link(i);r.classList.add('mwRelative');node.append(r)}
+     const assoc=el('div','mwAssoc','Associated with');node.append(assoc);
+     for(const i of relatives){const r=link(i);r.classList.add('mwRelative');(compact?assoc:node).append(r)}
     }
+    // Size from visible content, independent of upgrades to other buildings.
+    if(!node.querySelector('.mwProducts,.mwAssigned,.mwPair')){
+     node.classList.add('mwSquare');
+     if(relatives.length||external.length||tiers.has(x.id))node.classList.add('mwAnnotated')
+    }
+
     return node
    }
    // Logical rows never depend on viewport width, text size or zoom.
@@ -1213,7 +1595,7 @@ const MWTech=(()=>{
       const dlg=el('dialog','mwPopup');
       root.append(dlg);dlg.onclose=()=>dlg.remove();
       dlg.style.inset='0';dlg.style.margin='auto';dlg.style.height='fit-content';
-      dlg.append(btn('Remove empty row',()=>{dlg.close();extraRows.splice(extraRows.indexOf(k),1);commitLayout()},'mwAction'),btn('Cancel',()=>dlg.close(),'mwAction'));
+      dlg.append(btn('Remove this empty row',()=>{dlg.close();extraRows.splice(extraRows.indexOf(k),1);commitLayout()},'mwAction'),btn('Cancel',()=>dlg.close(),'mwAction'));
       dlg.showModal()
      }
     }
@@ -1308,7 +1690,7 @@ const MWTech=(()=>{
    // unused tracks, after routing preferences and manual moves have settled.
    const firstCol=slots.size?Math.min(...slots.values()):0;
    const span=slots.size?Math.max(...slots.values())-firstCol+1:1;
-   const width=span*step+gap;
+   let width=span*step+gap;
    board.style.width=width+'px';
    for(const row of bands)row.style.gridTemplateColumns='repeat('+span+','+(step-gap)+'px)';
    for(const [id,col] of slots)nodes.get(id).style.gridColumn=String(col-firstCol+1);
@@ -1371,7 +1753,7 @@ const MWTech=(()=>{
     toggle.title=(open?'Close':'Open')+' · No producer ('+count+')';
     toggle.setAttribute('aria-label',toggle.title)
    }
-   drawer.append(toggle,extra);root.append(drawer);showDrawer(drawerOpen);
+   drawer.append(toggle,extra);if(!matrix)root.append(drawer);showDrawer(drawerOpen);
    let heading=el('h4','','No producer · '+count);
    heading.append(el('span','','Drop a building here or drag it back to a row.'));
    extra.append(heading);
@@ -1407,6 +1789,17 @@ const MWTech=(()=>{
     }
     extra.append(box)
    }
+   if(discovery?.levels)$('.mwBanner').append(btn('Tiers',()=>{
+    const dlg=el('dialog','mwPopup mwReview');
+    root.append(dlg);dlg.onclose=()=>dlg.remove();
+    dlg.append(el('h3','','Town halls · '+g.name),el('p','','Saved map constants and base values. Tree selection also considers building upgrades.'));
+    for(const [k,ids] of Object.entries(discovery.levels)){
+     const active=halls.get(tierOf(k));
+     dlg.append(el('h4','mwGold',k+' · '+(discovery.overrides?.has(k)?'Map':'Default')+(active?' · '+(find(active)?.name||active)+' ['+active+']':'')),
+      el('p','',ids.map(id=>(find(id)?.name||id)+' ['+id+']').join(' · ')))
+    }
+    dlg.append(btn('Close',()=>dlg.close(),'mwAuto'));dlg.showModal()
+   },'mwAuto'));
    function checklist(){
     const profile=draft(),dlg=el('dialog','mwPopup mwReview'),entries=new Map;
     const name=id=>(find(id)?.name||find(id,'upgrade')?.name||id)+' ['+id+']';
@@ -1542,7 +1935,7 @@ const MWTech=(()=>{
     }else{
      if(slots.has(id)){
       const here=slots.get(id),row=levelOf.get(id);
-      for(const side of [-1,1])dlg.append(action('Insert empty row '+(side<0?'above':'below'),()=>{
+      for(const side of [-1,1])dlg.append(action('Insert an empty row '+(side<0?'above':'below'),()=>{
        const at=order(ordered[row]),other=ordered[row+side];
        const value=other==null?at+side*.5:(at+order(other))/2;
        extraRows.push(String(value)+':extra');commitLayout()
@@ -1607,15 +2000,15 @@ const MWTech=(()=>{
     const options=targets.filter(t=>t.k!==g.k&&!t.items.some(u=>u.id===id));
     if(options.length){
      const select=el('select','mwTreeTarget');
-     select.setAttribute('aria-label','Destination tree');
-     select.append(new Option('Choose a tree…',''),...options.map(t=>new Option(t.name,t.k)));
+     select.setAttribute('aria-label','Arbre de destination');
+     select.append(new Option('Choisir un arbre…',''),...options.map(t=>new Option(t.name,t.k)));
      dlg.append(select);
-     action('Link to this tree',()=>change([...links,[id,select.value]],select.value));
+     action('Associate with cet arbre',()=>change([...links,[id,select.value]],select.value));
      const apply=dlg.lastChild;apply.disabled=true;select.onchange=()=>apply.disabled=!select.value
     }
     for(const link of links)if(link[0]===id){
      const dest=targets.find(t=>t.k===link[1]||t.phases?.some(p=>p.group.k===link[1]));
-     action('Unlink from '+(dest?.name||link[1]),()=>change(links.filter(l=>l!==link),g.k,link[1]))
+     action('Unmerge de '+(dest?.name||link[1]),()=>change(links.filter(l=>l!==link),g.k,link[1]))
     }
     if(host&&n.classList.contains('mwRelative')){
      action('Detach from this building',()=>{
@@ -1869,6 +2262,7 @@ const MWTech=(()=>{
     return (peers.indexOf(e)-(peers.length-1)/2)*Math.min(23,124/Math.max(1,peers.length-1))
    }
    function draw(){
+    if(matrix)return;
     svg.querySelectorAll('g').forEach(p=>p.remove());
     const rect=n=>({x:n.offsetLeft+(n._dx||0),y:n.offsetTop+(n._dy||0),w:n.offsetWidth,h:n.offsetHeight});
     const lane=(k,i)=> (bands[k]?.offsetTop??board.offsetHeight)-space(k)/2+(i-((tracks.get(k)?.length||1)-1)/2)*13;
@@ -1898,7 +2292,7 @@ const MWTech=(()=>{
      path.setAttribute('d',d);
      const border=path.cloneNode();border.setAttribute('stroke','#0d141e');border.setAttribute('stroke-width','8');border.classList.add('mwUnder');
      path.dataset.from=e.from;path.dataset.to=e.to;
-     if(e.source)path.dataset.association='1';if(e.morph)path.dataset.morph='1';if(e.custom)path.dataset.custom='1';
+     if(e.source)path.dataset.association='1';if(e.morph)path.dataset.morph='1';if(e.inferred){path.style.strokeDasharray='8 4';path.dataset.inferred='1'}if(e.custom)path.dataset.custom='1';
      path.style.setProperty('--line',colors[type]);path.setAttribute('stroke',colors[type]);path.setAttribute('stroke-width',e.up?'3.2':'2.6');
      if(type===1||type===3)path.setAttribute('stroke-dasharray',type===1?'7 4':'3 4');
      path.setAttribute('marker-end','url(#mwArr'+type+')');group.append(border,path);svg.append(group)
@@ -2001,7 +2395,8 @@ const MWTech=(()=>{
     e.preventDefault();e.stopPropagation();
     if(busy||pan||!e.deltaY)return;
     const before=board.getBoundingClientRect(),old=zoom;
-    resizeTree(zoom-10*Math.sign(e.deltaY));
+    resizeTree(zoom-10*Math.sign(e.deltaY),true);
+    if(matrix)return;
     const after=board.getBoundingClientRect();
     scroll.scrollBy(after.left-e.clientX+(e.clientX-before.left)*zoom/old,after.top-e.clientY+(e.clientY-before.top)*zoom/old)
    },{passive:false,capture:true});
@@ -2030,7 +2425,8 @@ const MWTech=(()=>{
     try{
      await document.fonts.ready;
      if(!live()||!dlg.open)return;
-     const w=Math.max(1100,board.offsetWidth+64);
+     const pageWidth=matrix?Math.max(1080,186+(board.querySelectorAll('thead th').length-1)*408):board.offsetWidth;
+     const w=Math.max(1100,pageWidth+64);
      paper.style.width=w+'px';paper.style.fontSize=getComputedStyle(root).fontSize;
      const head=$('.mwBanner').cloneNode(true);
      head.querySelectorAll('button').forEach(n=>n.remove());
@@ -2038,11 +2434,17 @@ const MWTech=(()=>{
      paper.append(head);
      if($('.mwFlow'))paper.append($('.mwFlow').cloneNode(true));
      const copy=board.cloneNode(true);
-     copy.classList.remove('mwOnly');copy.style.transform='none';
+     copy.classList.remove('mwOnly');copy.style.removeProperty('--pinX');copy.style.removeProperty('--pinY');copy.style.transform='none';
 
+     if(matrix){
+      copy.style.width=pageWidth+'px';
+      head.querySelector('.mwLegend').textContent=board.classList.contains('mwNoBenefits')?'Production':'Production · Research by beneficiary';
+     }
      paper.append(copy);
+     if(matrix&&!copy.classList.contains('mwNoBenefits')&&copy.querySelector('.mwUncertain'))
+      paper.append(el('p','mwNote','* Estimated minimum tier, research location unknown.'));
      paper.querySelectorAll('.mwLink,path').forEach(n=>{
-      n.classList.remove('mwLit','mwHit','mwActive','mwUnlocked',...(n.dataset.marks||'').split(' ').filter(Boolean));
+      n.classList.remove('mwRelated','mwLit','mwHit','mwActive','mwUnlocked',...(n.dataset.marks||'').split(' ').filter(Boolean));
       delete n.dataset.roles;n.style.removeProperty('--mark');
       n.querySelector('.mwPic')?.style.removeProperty('box-shadow')
      });
@@ -2093,14 +2495,30 @@ const MWTech=(()=>{
      if(!dlg.open||!live())return;
      const link=el('a','mwAuto','Save PNG'),preview=el('img');
      url=URL.createObjectURL(blob);preview.src=link.href=url;
-     link.download='TechTree-'+g.name.replace(/[^\p{L}\p{N} _-]/gu,'_')+(compact?'-poster':'-detail')+'.png';
+     link.download='TechTree-'+g.name.replace(/[^\p{L}\p{N} _-]/gu,'_')+(matrix?'-tableau':compact?'-poster':'-detail')+'.png';
      status.textContent=W+' × '+Hgt+' px'+(missing?' · '+missing+' unavailable icon(s)':'');
      dlg.prepend(preview);close.before(link);link.focus()
     }catch(err){status.textContent='Export failed · '+err.message}
     finally{paper.remove()}
    }
    $('.mwBanner').append(btn('Export PNG',poster,'mwAuto'));
-   function scale(){let z=zoom/100;board.style.transform='scale('+z+')';size.style.width=width*z+'px';size.style.height=board.offsetHeight*z+'px'}
+   let matrixFloor=0;
+   const marginX=matrix?0:Math.max(240,Math.ceil(scroll.clientWidth*.55)),marginY=matrix?0:Math.max(240,Math.ceil(scroll.clientHeight*.65));
+   const inset=el('div','mwInset');
+   size.before(inset);inset.append(size);
+   inset.style.padding=marginY+'px '+marginX+'px';inset.style.boxSizing='content-box';
+   scroll.style.overflowAnchor='none';
+   function pinMatrix(){
+    if(!matrix)return;
+    board.style.setProperty('--pinX',Math.max(0,scroll.scrollLeft-marginX)*100/zoom+'px');
+    board.style.setProperty('--pinY',Math.max(0,scroll.scrollTop-marginY)*100/zoom+'px')
+   }
+   function scale(){
+    const z=zoom/100;
+    if(matrix){width=Math.max(matrixFloor,Math.floor(scroll.clientWidth/z));board.style.width=width+'px'}
+    board.style.transform='scale('+z+')';inset.style.width=size.style.width=width*z+'px';size.style.height=board.offsetHeight*z+'px';
+    pinMatrix()
+   }
    function searchFor(next){
     const text=norm(search.trim()),matches=[];
     for(let b of root.querySelectorAll('.mwBoard .mwLink,.mwExtra .mwLink')){
@@ -2111,20 +2529,291 @@ const MWTech=(()=>{
     if(matches[hit]?.closest('.mwExtra'))showDrawer(true);
     matches[hit]?.scrollIntoView({block:'center',inline:'center'})
    }
-   draw();scale();const rememberPosition=()=>{
-    if(live()&&scroll.isConnected)position.set(g.k,[scroll.scrollLeft,scroll.scrollTop,width])
+   if(matrix){
+    const rows=[];
+    for(const b of visibleBuildings){
+     const f=F(b.id),forms=derived.get(b.id)||[];
+     const units=new Set([...f.utra||[],...f.useu||[],...[...manual].filter(([,h])=>h===b.id).map(([id])=>id),...forms.map(c=>c.to)]);
+     for(const id of units)if(omittedHere(b.id,id)||!find(id))units.delete(id);
+
+     for(const id of units){
+      if(!facts.has(id))try{facts.set(id,await get(id))}catch{fails++}
+      for(const to of F(id).uupt||[])if(!known.has(to)&&find(to)&&!omittedHere(b.id,to))units.add(to);
+     }
+     rows.push({b,units,forms})
+    }
+    if(!live())return;
+    const count=Math.max(1,...level.values(),...[...unlock.values()].flat());
+    matrixFloor=186+count*324;
+    const start=btn('Start',()=>{scroll.scrollTo(0,0);pinMatrix()},'mwAuto');
+    start.title='Revenir en haut on the left sans modifier le zoom';
+    const fit=btn('Fit',()=>{resizeTree(Math.floor(100*scroll.clientWidth/matrixFloor));start.click()},'mwAuto');
+    fit.title='Fit all tiers to the available width';
+    board.replaceChildren();board.classList.remove('mwCompact');board.classList.add('mwMatrix');
+    const toggleTech=btn('Hide research',()=>{
+     const off=board.classList.toggle('mwNoBenefits');
+     toggleTech.textContent=off?'Show research':'Hide research';scale()
+    },'mwAuto');
+    const costs=btn('',()=>{relative=!relative;refreshCosts()},'mwAuto');
+    let relative=true;
+    const amounts=[];
+    function refreshCosts(){
+     costs.textContent=relative?'Relative costs':'Full costs';
+     costs.title="Match the cost setting in the map constants. Relative costs subtract the cost of the previous form.";
+     for(const update of amounts)update()
+    }
+    $('.mwLegend').replaceChildren(start,fit,costs,toggleTech);
+    for(const b of $('.mwBanner').querySelectorAll('button'))if(['Reflow','Auto layout'].includes(b.textContent))b.remove();
+    const table=el('table'),columns=el('colgroup'),top=el('thead'),head=el('tr');
+    board.append(table);table.append(columns,top);top.append(head);
+    head.append(el('th','','Production'));
+    columns.append(el('col'));columns.firstChild.style.width='186px';
+    for(let n=1;n<=count;n++){
+     head.append(el('th','','Tier '+(roman[n]||n)));columns.append(el('col'))
+    }
+    // Combine actual building upgrade/morph families. Never fold on a name alone.
+    const visible=new Set(visibleBuildings.map(x=>x.id)),family=new Map;
+    const rootOf=id=>{while(family.has(id))id=family.get(id);return id};
+    function join(a,b){
+     if(!visible.has(a)||!visible.has(b))return;
+     const x=rootOf(a),y=rootOf(b);if(x!==y)family.set(y,x)
+    }
+    const mains=[...tiers.keys()].filter(i=>visible.has(i));
+    for(const id of mains)join(mains[0],id);
+    const buildingLinks=originalEdges.filter(e=>e.up&&visible.has(e.from)&&visible.has(e.to));
+    for(const e of changes)if(visible.has(e.from)&&visible.has(e.to)&&!buildingLinks.some(b=>b.from===e.from&&b.to===e.to))buildingLinks.push(e);
+    for(const e of buildingLinks)if(tiers.has(e.from)===tiers.has(e.to))join(e.from,e.to);
+    const groups=new Map;
+    for(const b of visibleBuildings)index(groups,rootOf(b.id),b.id);
+    const rowBy=new Map(rows.map(r=>[r.b.id,r]));
+    const lines=[];
+    for(const ids of groups.values()){
+     ids.sort((a,b)=>lvl(a)-lvl(b)||(branches.get(a)||0)-(branches.get(b)||0));
+     const main=ids.some(i=>tiers.has(i)),group=ids.map(i=>rowBy.get(i)).filter(Boolean);
+     
+     const hero=ids.some(i=>F(i).urev?.includes('1')||['halt','oalt','uaod','eate'].includes(base(i))||
+      F(i).utra?.some(u=>find(u)?.path?.some(p=>/^hero(es)?$/i.test(p))||F(u).uhab?.length));
+     const firstId=ids.find(i=>!buildingLinks.some(e=>e.to===i&&ids.includes(e.from)))||ids[0];
+     const name=main?'Main':hero?'Altar':find(firstId)?.name||firstId;
+     const priority=main?0:hero?1:group.some(r=>r.units.size)?2:3;
+     lines.push({ids,group,name,priority,firstId})
+    }
+    lines.sort((a,b)=>a.priority-b.priority||lvl(a.firstId)-lvl(b.firstId)||Number(!!needs(F(a.firstId)).length)-Number(!!needs(F(b.firstId)).length)||sort(a.name,b.name));
+    // Keep a continuous route for each production line. Only real transitions
+    // receive a connector. A second branch identifies its source explicitly.
+    function price(id,source){
+     const box=el('span','mwPrice');
+     const value=(i,k)=>{const v=F(i)[k]?.[0];return /^\d+$/.test(v)?Number(v):null};
+     amounts.push(()=>{
+      box.replaceChildren();
+      for(const [k,label] of [['ugol','gold'],['ulum','lumber']]){
+       const full=value(id,k),baseCost=relative&&source?value(source,k):0;
+       const amount=full==null||baseCost==null?null:Math.max(0,full-baseCost);
+       if(amount>0)box.append(el('span',k,amount+' '+label))
+      }
+      if(!box.childNodes.length&&source)box.append(el('span','mwFree','Upgrade'));
+      box.title=source&&relative?'Relative upgrade cost':'Object cost'
+     });
+     return box
+    }
+    function renderLines(body,ids,edges,at,buildingRow,name,hero){
+     const incoming=new Map,children=new Map,alternatives=[];
+     for(const e of edges){
+      if(!ids.includes(e.to)||!ids.includes(e.from)||e.from===e.to)continue;
+      if(incoming.has(e.to)||at(e.from)>at(e.to)||e.ability&&reqTier(e.requires,e.amounts)>at(e.to)){
+       alternatives.push(e);continue
+      }
+      incoming.set(e.to,e);index(children,e.from,e.to)
+     }
+     const seen=new Set;
+     function route(start,parent,alternative){
+      if(!alternative&&seen.has(start))return;
+      const row=el('tr',buildingRow?'mwFamily':'mwUnitBand');body.append(row);
+      const h=el('th','',buildingRow?name:hero?'Heroes':'Unit');row.append(h);
+      const cells=Array.from({length:count},()=>{const c=el('td');row.append(c);return c});
+      let id=start,prev=parent;
+      const forks=[];
+      while(id&&(alternative||!seen.has(id))){
+       seen.add(id);
+       const e=alternative||(prev?incoming.get(id):null),cell=cells[(alternative?Math.max(at(prev),at(id),reqTier(e.requires||[],e.amounts)):at(id))-1],box=el('div','mwProgression');
+       if(e){
+        if(id===start){
+         const src=el('small','mwSource',find(prev)?.name||prev);box.append(src)
+        }else{
+         for(let k=at(prev)+1;k<at(id);k++)cells[k-1].classList.add('mwThrough');
+         if(at(prev)<at(id))cells[at(prev)-1].classList.add('mwDepart')
+        }
+        const gate=e.gate&&find(e.gate,'upgrade')?e.gate:null;
+        if(gate)for(const r of e.gates){
+         const amount=e.amounts[e.requires.indexOf(r)]||1,button=link(r,'upgrade',false,amount);
+         if(amount>1)button.append(el('strong','mwRank','Lv. '+amount));
+         box.append(button)
+        }
+        else if(e.up)box.append(price(id,prev));
+        else if(e.ability)box.append(link(e.ability,'ability'));
+        const arrow=el('span','mwGo',e.inferred?'⇢':'→');
+        arrow.title=(e.inferred?'Inferred step · ':'')+(e.ability?lookup(e.ability,'ability').name+' · '+e.ability+' · ':'')+(find(prev)?.name||prev)+' → '+(find(id)?.name||id);
+        box.append(arrow)
+       }
+       const target=link(id);
+       if(ids.some(other=>other!==id&&lookup(other).name===lookup(id).name)){
+        const suffix=labelForVariant(id);
+        if(suffix)target.querySelector('.mwName').append(el('small','mwForm',' · '+suffix))
+       }
+       function labelForVariant(key){
+        const x=lookup(key),suffix=label(x);
+        const duplicate=ids.some(other=>other!==key&&lookup(other).name===x.name&&label(lookup(other))===suffix);
+        if(duplicate)return key;
+        if(!suffix||e?.gate||branches.get(key)===0)return '';
+        return suffix
+       }
+       if(e){
+        const destination=el('span','mwDestination');
+        destination.append(box.lastElementChild,target);box.append(destination)
+       }else box.append(target);
+       if(!e)box.append(price(id,null));
+       if(cell.childElementCount){
+        let run=cell.querySelector('.mwRun');
+        if(!run){run=el('div','mwRun');run.append(...cell.children);cell.append(run)}
+        run.append(box)
+       }else cell.append(box);
+       if(alternative)break;
+       const next=(children.get(id)||[]).filter(i=>!seen.has(i));
+       for(const child of next.slice(1))forks.push([child,id]);
+       prev=id;id=next[0]
+      }
+      for(const args of forks)route(...args)
+     }
+     for(const id of ids)if(!incoming.has(id))route(id,null);
+     for(const id of ids)route(id,null);
+     for(const edge of alternatives)route(edge.to,edge.from,edge)
+    }
+    let colorIndex=0;
+    for(const {ids,group,name,priority} of lines){
+     const body=el('tbody');body.dataset.family=ids.join(',');
+     body.style.setProperty('--tone',['#73cae8','#bb9de9','#7fd9b0','#ecc17a','#ef9d88','#87b4f7'][colorIndex++%6]);
+     table.append(body);
+     renderLines(body,ids,buildingLinks,lvl,true,name,false);
+     const familyRows=[...body.querySelectorAll('.mwFamily')];
+     if(familyRows.length>1){
+      familyRows[0].cells[0].rowSpan=familyRows.length;
+      for(const row of familyRows.slice(1))row.cells[0].remove()
+     }
+     const when=new Map;
+     for(const {b,units,forms} of group)for(const id of units){
+      const variants=forms.filter(c=>c.to===id);
+      const direct=F(b.id).utra?.includes(id)||F(b.id).useu?.includes(id)||manual.has(id);
+      const n=Math.max(lvl(b.id),lvl(id),direct||!variants.length?1:Math.min(...variants.map(c=>c.tier)));
+      when.set(id,Math.min(when.get(id)??Infinity,n))
+     }
+     const transitions=changes.filter(c=>when.has(c.from)&&when.has(c.to));
+     for(const id of when.keys())for(const to of F(id).uupt||[])if(when.has(to)&&!superseded(id,to))transitions.push({from:id,to,up:true});
+     renderLines(body,[...when.keys()].sort((a,b)=>when.get(a)-when.get(b)),transitions,id=>when.get(id),false,name,priority===1)
+     const unitRows=[...body.querySelectorAll('.mwUnitBand')];
+     if(!unitRows.length)continue;
+     const heading=unitRows[0].cells[0];
+     heading.rowSpan=unitRows.length;
+     heading.textContent=priority===1?'Heroes':unitRows.length>1?'Units':'Unit';
+     for(const row of unitRows.slice(1))row.cells[0].remove();
+     const benefits=new Map;
+     for(const u of when.keys())for(const r of F(u).upgr||[]){
+      if(unlock.has(r))index(benefits,r,u)
+     }
+     if(!benefits.size)continue;
+     const groupsByClients=new Map;
+     const caption=el('tr','mwBenefits mwResearchHeading');
+     const across=el('td','','Research by unlock tier');
+     across.colSpan=count;
+     caption.append(el('th','','Beneficiaries'),across);body.append(caption);
+     const buttons=[...body.querySelectorAll('.mwUnitBand [data-key^="unit:"]')];
+     const chips=[];
+     function trace(u,r){
+      for(const [b,id,clients] of chips)b.classList.toggle('mwRelated',u?clients.includes(u):id===r);
+      for(const b of buttons){
+       const id=b.dataset.key.slice(5);
+       b.classList.toggle('mwRelated',u?id===u:!!benefits.get(r)?.includes(id))
+      }
+     }
+     function bind(b,u,r){
+      const on=()=>trace(u,r),off=()=>trace(null,null);
+      b.addEventListener('mouseenter',on);b.addEventListener('mouseleave',off);
+      b.addEventListener('focus',on);b.addEventListener('blur',off)
+     }
+     for(const b of buttons)bind(b,b.dataset.key.slice(5),null);
+     for(const [r,clients] of [...benefits].sort(([a],[b])=>unlock.get(b).length-unlock.get(a).length||sort(lookup(a,'upgrade').name,lookup(b,'upgrade').name))){
+      const key=JSON.stringify([...clients].sort());
+      if(!groupsByClients.has(key)){
+       const strip=el('tr','mwBenefits');
+       const label=el('th','mwAudience');
+
+       const names=clients.map(id=>lookup(id).name||id);
+       const labels=clients.map((id,i)=>{
+        const x=lookup(id);
+        return [...when.keys()].some(other=>other!==id&&lookup(other).name===x.name)?names[i]+' · '+(x.suffix||id):names[i]
+       });
+       label.append(el('span','mwClients',clients.length===when.size&&clients.length>1?'All units in this group':labels.join(' · ')));
+       label.title=labels.join(', ');
+       strip.append(label);
+       const cells=Array.from({length:count},()=>{const cell=el('td');strip.append(cell);return cell});
+       groupsByClients.set(key,cells);body.append(strip)
+      }
+      const cells=groupsByClients.get(key),ranks=unlock.get(r);
+      ranks.forEach((n,j)=>{
+       const b=link(r,'upgrade',false,j+1);
+       b.dataset.rank=j+1;
+       if(ranks.length>1)b.append(el('small','mwRank','Lv. '+(j+1)));
+       const caption=(labs.has(r)?'':'Unknown producer · Minimum tier · ')+'Level '+(j+1)+' · Tier '+(roman[n]||n)+' · '+clients.map(u=>lookup(u).name).join(', ');
+       b.title+=' · '+caption;
+       if(!labs.has(r)){b.append(el('small','mwUncertain','*'));b.title+=' · Check research location'}
+       b.setAttribute('aria-label',b.title);
+       chips.push([b,r,clients]);bind(b,null,r);cells[n-1].append(b)
+      })
+     }
+
+    }
+    refreshCosts();
+    if(!lines.length)board.append(el('p','','No production buildings detected.'));
+   }
+   // Measure natural header heights before zoom.
+   function alignHeaders(){
+    if(matrix)return;
+    for(const row of bands)row.style.removeProperty('--mwHeader');
+    const heights=bands.map(row=>Math.max(0,...Array.from(row.querySelectorAll('.mwCard>.mwMain'),h=>h.offsetHeight)));
+    bands.forEach((row,i)=>row.style.setProperty('--mwHeader',heights[i]+'px'))
+   }
+   alignHeaders();draw();scale();const rememberPosition=()=>{
+    if(live()&&scroll.isConnected)position.set(g.k,[scroll.scrollLeft-marginX,scroll.scrollTop-marginY,width])
    };
-   view={scale,find:searchFor,rememberPosition};
-   let [left,y,oldWidth=width]=position.get(g.k)||[Math.max(0,(width*zoom/100-scroll.clientWidth)/2),0];scroll.scrollTo(left+(width-oldWidth)*zoom/200,y);
-   scroll.onscroll=rememberPosition;
+   let watcher;
+   if(typeof ResizeObserver!=='undefined'){
+    watcher=new ResizeObserver(()=>{if(live()&&board.isConnected){alignHeaders();draw();scale()}});
+    if(matrix){watcher.observe(scroll);watcher.observe(board)}else for(const n of grid.querySelectorAll('.mwMain>.mwName,.mwMain>.mwTier,.mwMain>.mwPhaseName'))watcher.observe(n)
+   }
+   function anchor(){
+    const table=board.querySelector('table');
+    if(!table)return null;
+    const cols=[...table.tHead.rows[0].cells],frozen=cols.shift(),z=zoom/100;
+    const x=scroll.scrollLeft/z+frozen.offsetWidth,y=scroll.scrollTop/z+table.tHead.offsetHeight;
+    // Keep a complete leading tier and row, independent of wrapping at the new scale.
+    const col=cols.find(c=>c.offsetLeft+c.offsetWidth*.5>=x-1)||cols.at(-1);
+    const row=[...table.rows].slice(1).find(r=>r.offsetTop+r.offsetHeight>y+1);
+    return ()=>{
+     const left=col?col.offsetLeft-frozen.offsetWidth:0;
+     const top=row?row.offsetTop-table.tHead.offsetHeight:0;
+     scroll.scrollTo(left*zoom/100,top*zoom/100);pinMatrix()
+    }
+   }
+   view={anchor,scale,scroll,find:searchFor,rememberPosition,dispose:()=>watcher?.disconnect()};
+   let [left,y,oldWidth=width]=position.get(g.k)||[matrix?0:(width*zoom/100-scroll.clientWidth)/2,0];scroll.scrollTo(marginX+left+(matrix?0:(width-oldWidth)*zoom/200),marginY+y);pinMatrix();
+   scroll.onscroll=()=>{pinMatrix();rememberPosition()};
    if(search)searchFor(false);
    if(focus){let [kind,id]=focus.split(':');details(id,kind)}
    root.onkeydown=e=>{if(e.target.closest('.mwPopup'))return;if(e.key==='Escape'&&!info.hidden){e.stopPropagation();info.querySelector('button').click()}};
-   document.fonts.ready.then(()=>{if(live()){draw();scale();if(focus){let [kind,id]=focus.split(':');highlight(id,kind)}}})
+   document.fonts.ready.then(()=>{if(live()){alignHeaders();draw();scale();if(focus){let [kind,id]=focus.split(':');highlight(id,kind)}}})
   }
-  context={grouped,find:id=>lists.find('unit',id),units:()=>lists.shown('unit'),problem:()=>lists.problem('unit'),key:()=>JSON.stringify([stamp(),profileKey(),G(revision),lists.of('unit')?.length,lists.shown('unit')?.length])};
+  context={grouped,find:id=>lists.find('unit',id),units:()=>lists.shown('unit'),problem:()=>lists.problem('unit'),unitLinks,setFields,key:classificationKey};
   return {page:{id:'showTechTree',name:'Tech Tree',short:'Tech Tree',icon:treeIcon,toolbar:pi(top,{}),stage:pi(stage,{})},commands:[]}
  }
  function treeIcon(anchor){let icon=el('span','mwBranch');icon.innerHTML='<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 5V9M3 13V9H15V13M9 9V13"/><path d="M7 1H11V5H7ZM1 13H5V17H1ZM7 13H11V17H7ZM13 13H17V17H13Z"/></svg>';mount(anchor,icon)}
- return {rows,keys,lines,switcher,subject}
+ return {rows,keys,lines,switcher,subject,setFields:(kind,id,values,write)=>context.setFields(kind,id,values,write)}
 })();
