@@ -29,7 +29,7 @@ Drag a building by its large icon or title to another row. Connections follow it
 
 ### New in preview 37.2
 
-- **Objects → Abilities → ?** opens Ability Tips. Selected fields have specific advice. To read community notes in the editor, download [Warcraft 3 Editor Ability Insight](https://docs.google.com/document/d/1z17FTnhyfVL87tJgLmwWks3Low6TuQ0tjfKHXBELWpo/edit?tab=t.0#heading=h.i8q9io5v0ghy) as plain text and select the TXT file in the dialog. Matching uses ability IDs, including the base ability of a copy. The guide stays local for the session and is not bundled. Credit to Fredrik “ScrewTheTrees” Grimmenhag, Flame of Change and contributors.
+- **Objects → Abilities → ?** opens Ability Tips. Selected fields have specific advice. To read community notes in the editor, download [Warcraft 3 Editor Ability Insight](https://docs.google.com/document/d/1z17FTnhyfVL87tJgLmwWks3Low6TuQ0tjfKHXBELWpo/edit?tab=t.0#heading=h.i8q9io5v0ghy) as plain text and select the TXT file in the dialog. Matching uses ability IDs, including the base ability of a copy. The guide stays local for the session and is not bundled. Credit to Fredrik “ScrewTheTrees” Grimmenhag and contributors.
 
 ### Also included from preview 37.1
 

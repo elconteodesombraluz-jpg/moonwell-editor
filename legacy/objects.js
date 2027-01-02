@@ -72,7 +72,7 @@ const MWObject=(()=>{
   for(const [key,value] of items){add(d,'h3',key);add(d,'p',value)}
   if(!items.length)add(d,'p','Check the base ability and its level data before editing a copy. Changing the name or icon does not change the underlying spell mechanics.');
   const link=add(d,'a','Warcraft 3 Editor Ability Insight ↗');link.href=guide;link.target='_blank';link.rel='noopener noreferrer';
-  add(d,'small','Original guide by Fredrik “ScrewTheTrees” Grimmenhag, maintained by Flame of Change with community contributors. Built-in tips are independently written.');
+  add(d,'small','Original guide by Fredrik “ScrewTheTrees” Grimmenhag and community contributors. Built-in tips are independently written.');
   add(d,'small','Optional · Download the guide as Plain Text (.txt) in Google Docs. Open it here for this session only.');
   const file=add(d,'input','');file.type='file';file.accept='.txt';file.setAttribute('aria-label','Open local Ability Insight text');
   const status=add(d,'small',''),article=add(d,'article','');
