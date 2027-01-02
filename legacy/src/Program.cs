@@ -13,7 +13,7 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        Report.Start(); Console.WriteLine("Moonwell Win7 TEST7 - CLR " + Environment.Version); AppDomain.CurrentDomain.UnhandledException += (_,e) => Console.Error.WriteLine(e.ExceptionObject); var version = typeof(Program).Assembly.GetName().Version!.ToString(3);
+        Report.Start(); Console.WriteLine("Moonwell Win7 v38 - CLR " + Environment.Version); AppDomain.CurrentDomain.UnhandledException += (_,e) => Console.Error.WriteLine(e.ExceptionObject); var version = typeof(Program).Assembly.GetName().Version!.ToString(3);
         var browser = PageView.BrowserVersion;
         var log = new ErrorLog(ErrorLog.UsersFolder(), $"{Texts.Name} {version}, WebView2 {browser ?? "missing"}");
         Console.WriteLine("WebView2 " + (browser ?? "absent")); Report.Log("WebView2 "+browser); Follow(log);
@@ -55,3 +55,4 @@ internal static class Program
         }
     }
 }
+

@@ -20,9 +20,10 @@ internal sealed record PageSource
     {
         Folder = Path.Combine(AppContext.BaseDirectory, "wwwroot"),
         BrowserData = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoonwellEditor", "Win7-Test6", "WebView2"),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoonwellEditor", "Win7-050-v38", "WebView2"),
 #if DEBUG
         Server = Environment.GetEnvironmentVariable("MOONWELL_EDITOR_DEV_URL") is { Length: > 0 } url ? url : null,
 #endif
     };
 }
+

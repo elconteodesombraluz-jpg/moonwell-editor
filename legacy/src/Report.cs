@@ -14,9 +14,9 @@ internal static class Report
     public static void Start()
     {
         try {
-            var name=$"Moonwell_TEST7_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
+            var name=$"Moonwell_v38_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
             output=new StreamWriter(new FileStream(Path.Combine(AppContext.BaseDirectory,name),FileMode.CreateNew,FileAccess.Write,FileShare.ReadWrite),new UTF8Encoding(true)){AutoFlush=true};
-            Log($"Moonwell 0.4.2 TEST7 | {DateTime.Now:yyyy-MM-dd} | {Environment.OSVersion} | CLR {Environment.Version} | logical CPUs {Environment.ProcessorCount}");
+            Log($"Moonwell 0.5.0 v38 | {DateTime.Now:yyyy-MM-dd} | {Environment.OSVersion} | CLR {Environment.Version} | logical CPUs {Environment.ProcessorCount}");
             Log("Interval samples. Private memory in MiB and CPU as a percentage of total capacity. JS reports time since last signal.");
             timer=new System.Threading.Timer(_=>Sample(),null,1000,3000);
             AppDomain.CurrentDomain.UnhandledException+=(_,e)=>Log("FATAL "+e.ExceptionObject);
@@ -67,3 +67,4 @@ internal static class Report
     }
     public static void Finish(){timer?.Dispose();Sample();Log("Normal exit");}
 }
+

@@ -1,10 +1,10 @@
 # Moonwell Editor · Mekanical Edition
 
-This unofficial fork adds **interactive tech trees, custom race folders, lobby artwork export and reading controls** to Moonwell Editor 0.4.2 for Warcraft III. Its Windows 7 SP1 x64 launcher starts a separate Classic graphics profile.
+This unofficial fork adds **interactive tech trees, custom race folders, lobby artwork export and reading controls** to Moonwell Editor 0.5.0 for Warcraft III. Its Windows 7 SP1 x64 launcher starts a separate Classic graphics profile.
 
 **[Build and use Mekanical Edition](legacy/README.md)** · [Source code](legacy/) · [Original project](https://github.com/wc3-dev/moonwell-editor)
 
-The English edition lives in `legacy/` and builds against the original 0.4.2 release. The upstream folders track [v0.4.2](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.2). Their standard build does not include these additions. The combined English build is experimental. Use copies of your maps.
+The English edition lives in `legacy/` and builds against the official 0.5.0 release. The separate upstream source folders in this fork remain at [v0.4.2](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.2). Their standard build does not include these additions. The combined English build is experimental. Use copies of your maps.
 
 | Feature | How to use it |
 | --- | --- |
@@ -14,9 +14,14 @@ The English edition lives in `legacy/` and builds against the original 0.4.2 rel
 | F8 | Review recent editor warnings. |
 | F9 | Adjust readability and hold Alt to magnify text. |
 
-### New in preview 37.2
+### Mekanical v38 for Moonwell 0.5.0
 
-- **Objects → Abilities → ?** opens Ability Tips. Selected fields have specific advice. To read community notes in the editor, download [Warcraft 3 Editor Ability Insight](https://docs.google.com/document/d/1z17FTnhyfVL87tJgLmwWks3Low6TuQ0tjfKHXBELWpo/edit?tab=t.0#heading=h.i8q9io5v0ghy) as plain text and select the TXT file in the dialog. Matching uses ability IDs, including the base ability of a copy. The guide stays local for the session and is not bundled. Credit to Fredrik “ScrewTheTrees” Grimmenhag and contributors.
+Extract the Windows x64 preview to a new folder. Back up your maps first.
+
+- **New installation** — run `Moonwell.cmd`.
+- **Saved Tech Tree views from v37** — close Moonwell and run `Moonwell-Restore.cmd`. It copies the old WebView2 local storage once into a separate profile. Keep using that launcher and open the map at its original path. The two profiles do not merge. See `RestoreTree.log` if the old database cannot be found.
+- **Objects → Abilities → ?** opens 368 offline entries from [Warcraft 3 Editor Ability Insight](https://docs.google.com/document/d/1z17FTnhyfVL87tJgLmwWks3Low6TuQ0tjfKHXBELWpo/edit) by Fredrik “ScrewTheTrees” Grimmenhag and community contributors. Search by name, raw code or text. Selected fields have separate tips. Community observations may depend on the game version. The guide is third-party material, separate from the software license.
+- **Negative values** can be entered in supported numeric fields. Check their effects in game.
 
 ### Also included from preview 37.1
 

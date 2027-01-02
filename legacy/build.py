@@ -1,10 +1,10 @@
-"""Rebuild the Moonwell 0.4.2 Win7 host and English extensions."""
+"""Rebuild the Moonwell 0.5.0 Win7 host and English extensions."""
 from pathlib import Path
 import argparse, subprocess, shutil
 parser = argparse.ArgumentParser()
 parser.add_argument("csc", type=Path, help="Roslyn 4.14 csc.dll")
 parser.add_argument("--dotnet", default=shutil.which("dotnet") or "dotnet")
-parser.add_argument("stock", type=Path, help="Clean MoonwellEditor 0.4.2 x64 directory")
+parser.add_argument("stock", type=Path, help="Clean MoonwellEditor 0.5.0 x64 directory")
 parser.add_argument("runtime", type=Path, help="Extracted Windows Desktop Runtime x64")
 parser.add_argument("sdk", type=Path, help="Directory with WebView2 1.0.1518.46 DLLs and notices")
 parser.add_argument("destination", type=Path, help="New directory")
@@ -15,10 +15,10 @@ app = args.destination.resolve()
 stock = args.stock.resolve()
 if app.exists() or stock in app.parents or args.runtime.resolve() in app.parents or here in app.parents:
     raise SystemExit("Use a new folder outside the input folders.")
-asset = 'assets/index-UoxJClKY.js'
-for name,digest in [(asset,'d2de4cda1f5911373dc4488d7e38964cf8bf023432d5fc52c1e21fa1c40eece5'),('index.html','4e003afffe42181b886239c8dc6709de52d410da50e10530c625e3e1f4bf883a')]:
+asset = 'assets/index-50WIg8lw.js'
+for name,digest in [(asset,'349f559c1606f2224086babd989ac087a8725b11eb0b1b936fc6768cbeaf0448'),('index.html','0d05e5b3abee25195d4e5508e4341de8b037c7d0aa675cc0058bea83e3d062af')]:
     if hashlib.sha256((stock/'wwwroot'/name).read_bytes()).hexdigest()!=digest:
-        raise SystemExit('Expected the original Windows x64 release of Moonwell Editor 0.4.2')
+        raise SystemExit('Expected the original Windows x64 release of Moonwell Editor 0.5.0')
 app.mkdir(parents=True)
 for path in stock.iterdir():
     if path.suffix.lower() in ('.dll','.txt','.exe') and path.name not in ('MoonwellEditor.dll','Smoke.dll','bench.dll'):
@@ -57,3 +57,13 @@ js = (web/asset).read_text(encoding='utf-8')
 html = (web/'index.html').read_text(encoding='utf-8')
 from ui import patch
 patch(here,stock,app)
+
+
+# Build the optional recovery launcher separately from the editor host.
+recovery = [arg for arg in opts if arg.startswith('-r:')]
+recovery += ['-nologo','-t:exe','-optimize+', '-out:"'+str(app/'RestoreTree.dll')+'"', '"'+str(here/'RestoreTree.cs')+'"']
+rsp.write_text("\n".join(recovery)+"\n", encoding="utf-8-sig")
+subprocess.run([args.dotnet, str(args.csc.resolve()), "@"+str(rsp)],check=True)
+rsp.unlink()
+for name in ['Moonwell-Restore.cmd','RestoreTree.runtimeconfig.json','START-HERE.txt']:
+    shutil.copy(here/name,app)

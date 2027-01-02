@@ -1,8 +1,8 @@
-# Moonwell Editor 0.4.2 · Mekanical Edition
+# Moonwell Editor 0.5.0 · Mekanical Edition
 
 An unofficial English build for Warcraft III mapmakers. It combines Classic rendering on Windows 7 SP1 x64 with custom race folders, an interactive tech tree, lobby artwork export and reading controls. Based on [Moonwell Editor](https://github.com/wc3-dev/moonwell-editor) by mdlsvensson. Mekanical designed and tested the original modifications with assistance from ChatGPT.
 
-This directory contains the source and build tools. The desktop host and web hooks target the **0.4.2 Windows x64 release**. Building the upstream projects alone will skip these extensions.
+This directory contains the source and build tools. The desktop host and web hooks target the **0.5.0 Windows x64 release**. Building the upstream projects alone will skip these extensions.
 
 ## Using the editor
 
@@ -27,9 +27,14 @@ In Upgrades, **Editor suffix** uses the custom suffix first, then user and race 
 
 Drag a building by its large icon or title to another row. Connections follow it. Hold the pointer near an edge to scroll. Press Escape to cancel. Drop a unit with no producer on a building to add a visual link. Drag it back to the bottom to remove the link. **Reflow** recalculates positions while preserving hidden arrows, associations and exclusions. **Auto layout** resets the custom layout.
 
-### New in preview 37.2
+### Mekanical v38 for Moonwell 0.5.0
 
-- **Objects → Abilities → ?** opens Ability Tips. Selected fields have specific advice. To read community notes in the editor, download [Warcraft 3 Editor Ability Insight](https://docs.google.com/document/d/1z17FTnhyfVL87tJgLmwWks3Low6TuQ0tjfKHXBELWpo/edit?tab=t.0#heading=h.i8q9io5v0ghy) as plain text and select the TXT file in the dialog. Matching uses ability IDs, including the base ability of a copy. The guide stays local for the session and is not bundled. Credit to Fredrik “ScrewTheTrees” Grimmenhag and contributors.
+Extract the Windows x64 preview to a new folder. Back up your maps first.
+
+- **New installation** — run `Moonwell.cmd`.
+- **Saved Tech Tree views from v37** — close Moonwell and run `Moonwell-Restore.cmd`. It copies the old WebView2 local storage once into a separate profile. Keep using that launcher and open the map at its original path. The two profiles do not merge. See `RestoreTree.log` if the old database cannot be found.
+- **Objects → Abilities → ?** opens 368 offline entries from [Warcraft 3 Editor Ability Insight](https://docs.google.com/document/d/1z17FTnhyfVL87tJgLmwWks3Low6TuQ0tjfKHXBELWpo/edit) by Fredrik “ScrewTheTrees” Grimmenhag and community contributors. Search by name, raw code or text. Selected fields have separate tips. Community observations may depend on the game version. The guide is third-party material, separate from the software license.
+- **Negative values** can be entered in supported numeric fields. Check their effects in game.
 
 ### Also included from preview 37.1
 
@@ -84,7 +89,7 @@ The exporter changes the lobby image and inserts a JASS call in the copy to rest
 
 Use Python 3.10+ and the .NET 10 SDK. Prepare these inputs in separate folders outside the output directory.
 
-1. Extract the official [Moonwell Editor 0.4.2 Windows x64 release](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.4.2). Use the clean folder containing MoonwellEditor.exe and wwwroot. The build verifies the original HTML and JavaScript hashes.
+1. Extract the official [Moonwell Editor 0.5.0 Windows x64 release](https://github.com/wc3-dev/moonwell-editor/releases/tag/v0.5.0). Use the clean folder containing MoonwellEditor.exe and wwwroot. The build verifies the original HTML and JavaScript hashes.
 2. Extract the Windows x64 .NET Desktop Runtime ZIP into a folder containing dotnet.exe, host and shared. The reference build used 10.0.16.
 3. Extract [Microsoft.Web.WebView2 1.0.1518.46](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.1518.46). Collect the managed Microsoft.Web.WebView2.Core, WinForms and Wpf DLLs from lib/net45 and the x64 WebView2Loader.dll from runtimes/win-x64/native. Put those four files together with the package license and notice renamed WebView2-LICENSE.txt and WebView2-NOTICE.txt.
 4. From this directory run the following PowerShell commands, adjusting the input paths. Choose a new output directory.
@@ -111,7 +116,7 @@ python tests/transformations.py
 
 The legacy browser and operating system are unsupported. Use trusted local files. Back up working maps. No Warcraft III data, personal maps, profiles or Microsoft runtimes are included in this source directory.
 
-For an optional lobby smoke test use the 0.4.2 core sources from revision 20bed1fca6fffec11e420d52493aeddd1afb8bdd.
+For an optional lobby smoke test use the upstream v0.5.0 core sources.
 
 ```powershell
 dotnet run --project tests/Smoke.csproj -p:CoreRoot=C:\Build\core -- C:\Build\core

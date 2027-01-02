@@ -1,0 +1,23 @@
+Moonwell Editor 0.5.0 | Mekanical v38 | Unofficial English preview for Windows x64
+Extract everything to a new writable folder. Keep your previous installation.
+Back up maps before editing. The build is unsigned and uses Classic graphics.
+Requires Warcraft III data, WebView2 and the Universal CRT. The desktop runtime
+is included. If using WebView2Fixed, copy that folder beside Moonwell.cmd.
+
+New installation
+Run Moonwell.cmd and leave its console open. Do not start the EXE directly.
+
+Returning from v37 with saved Tech Tree views
+Close all editor windows. Run Moonwell-Restore.cmd instead of Moonwell.cmd.
+It copies the old Win7-Test6 WebView2 local storage database once into a
+separate profile in LocalAppData. This includes other local preferences.
+Keep using Moonwell-Restore.cmd to reopen this profile. Open the map at its
+original path. Moonwell.cmd uses a separate fresh profile. Views do not merge.
+If recovery fails, see RestoreTree.log. Neither original database is replaced.
+
+Objects > Abilities > ? includes field advice and a searchable offline guide.
+Warcraft 3 Editor Ability Insight by Fredrik “ScrewTheTrees” Grimmenhag and
+community contributors is included. Search by name, code or text. Check the version in each entry.
+F7 opens Lobby options for supported standalone maps. F9 opens reading options.
+Terminal disabled. Please report issues with steps to reproduce at
+https://github.com/elconteodesombraluz-jpg/moonwell-editor/issues
