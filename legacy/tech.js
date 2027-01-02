@@ -2440,7 +2440,7 @@ const MWTech=(()=>{
       copy.style.width=pageWidth+'px';
       head.querySelector('.mwLegend').textContent=board.classList.contains('mwNoBenefits')?'Production':'Production · Research by beneficiary';
      }
-     paper.append(copy);
+     paper.append(copy);if(matrix&&copy.querySelector('table[data-edited]'))paper.append(el('p','mwNote','Custom view · Table edits do not change map data.'));
      if(matrix&&!copy.classList.contains('mwNoBenefits')&&copy.querySelector('.mwUncertain'))
       paper.append(el('p','mwNote','* Estimated minimum tier, research location unknown.'));
      paper.querySelectorAll('.mwLink,path').forEach(n=>{
@@ -2628,7 +2628,7 @@ const MWTech=(()=>{
      const seen=new Set;
      function route(start,parent,alternative){
       if(!alternative&&seen.has(start))return;
-      const row=el('tr',buildingRow?'mwFamily':'mwUnitBand');body.append(row);
+      const row=el('tr',buildingRow?'mwFamily':'mwUnitBand');body.append(row);row.dataset.route=JSON.stringify([start,parent,alternative?.ability,alternative?.gate]);
       const h=el('th','',buildingRow?name:hero?'Heroes':'Unit');row.append(h);
       const cells=Array.from({length:count},()=>{const c=el('td');row.append(c);return c});
       let id=start,prev=parent;
@@ -2743,7 +2743,7 @@ const MWTech=(()=>{
      for(const [r,clients] of [...benefits].sort(([a],[b])=>unlock.get(b).length-unlock.get(a).length||sort(lookup(a,'upgrade').name,lookup(b,'upgrade').name))){
       const key=JSON.stringify([...clients].sort());
       if(!groupsByClients.has(key)){
-       const strip=el('tr','mwBenefits');
+       const strip=el('tr','mwBenefits');strip.dataset.clients=key;
        const label=el('th','mwAudience');
 
        const names=clients.map(id=>lookup(id).name||id);
@@ -2771,6 +2771,266 @@ const MWTech=(()=>{
      }
 
     }
+    // Keep references to the original rows. Reordering cannot change graph edges.
+    const orderKey=profileKey()+'.production.v1.'+g.k;
+    const blocks=[...table.tBodies],units=new Map(blocks.map(b=>[b,[...b.querySelectorAll('.mwUnitBand')]]));
+    const key=node=>node.dataset.family?.split(',').sort().join(',')||node.dataset.route;
+    function sorted(nodes,keys){
+     if(!Array.isArray(keys))return nodes.slice();
+     const rank=n=>keys.indexOf(key(n))<0?Infinity:keys.indexOf(key(n));
+     return nodes.slice().sort((a,b)=>rank(a)-rank(b))
+    }
+    function arrange(order){
+     for(const b of sorted(blocks,order?.blocks)){
+      table.append(b);
+      const rows=sorted(units.get(b),order?.units?.[key(b)]);
+      if(!rows.length)continue;
+      const th=b.querySelector('.mwUnitBand th'),end=b.querySelector('.mwBenefits');
+      rows[0].prepend(th);
+      for(const row of rows)b.insertBefore(row,end)
+     }
+    }
+    let saved;
+    try{saved=JSON.parse(localStorage.getItem(orderKey))}catch{}
+    arrange(saved);
+    // Replay local presentation changes on fresh generated nodes, never on map data.
+    const gridKey=orderKey+'.grid', idsFor=new Map(), locations=new Map();
+    const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+    let ops=[];
+    try{const a=JSON.parse(localStorage.getItem(gridKey));if(Array.isArray(a))ops=a}catch{}
+    function refreshGrid(){
+     view?.rememberPosition?.();R(revision,G(revision)+1)
+    }
+    function commit(next){
+     if(!live()||!table.isConnected)return;
+     try{
+      if(next.length)localStorage.setItem(gridKey,JSON.stringify(next));else localStorage.removeItem(gridKey)
+     }catch{notify('Local storage unavailable. View unchanged.');return}
+     refreshGrid()
+    }
+    const addOp=o=>commit([...ops,{...o,id:uid()}]);
+    const cols=[...head.cells].slice(1).map((th,i)=>({id:'tier'+(i+1),th}));
+    const model=[];
+    for(const body of table.tBodies){
+     let heading;
+     for(const tr of body.rows){
+      if(tr.cells[0].tagName==='TH')heading=tr.cells[0];
+      const id=JSON.stringify([key(body),tr.className,tr.dataset.route||tr.dataset.clients||'']);
+      const cells=new Map([...tr.querySelectorAll('td')].map((td,i)=>['tier'+(i+1),td]));
+      model.push({id,tr,heading,body,cells,chain:[...tr.querySelectorAll('.mwProgression')],caption:tr.classList.contains('mwResearchHeading')});
+      for(const td of cells.values()){
+       const seen=new Map();
+       for(const b of td.querySelectorAll('.mwLink')){
+        const k=b.dataset.key+'@'+(b.dataset.rank||1),n=seen.get(k)||0;
+        seen.set(k,n+1);idsFor.set(b,k+'#'+n)
+       }
+      }
+     }
+    }
+    const buttonsIn=td=>[...td.querySelectorAll('.mwLink')];
+    let stale=0;
+    for(const o of ops){
+     const y=model.findIndex(r=>r.id===o.row),x=cols.findIndex(c=>c.id===o.col);
+     if(o.type==='col'&&x>=0){
+      cols.splice(x+Number(o.after),0,{id:o.id,th:el('th','mwCustom',o.title)});
+      for(const r of model)r.cells.set(o.id,el('td'));
+     }else if(o.type==='delCol'&&x>=0&&cols.length>1)cols.splice(x,1);
+     else if(o.type==='row'&&(y>=0||!o.row)){
+      const body=model[y]?.body||table.tBodies[0]||table.createTBody();
+      model.splice(y<0?model.length:y+Number(o.after),0,{id:o.id,body,tr:el('tr','mwCustom'),heading:el('th','',o.title),cells:new Map(cols.map(c=>[c.id,el('td')]))})
+     }else if(o.type==='delRow'&&y>=0)model.splice(y,1);
+     else{
+      const td=model[y]?.cells.get(o.col);
+      if(!td||x<0){stale++;continue}
+      if(o.type==='add'){
+       if(!find(o.raw,o.kind)){stale++;continue}
+       const b=link(o.raw,o.kind,false,o.rank);
+       b.dataset.rank=o.rank;b.classList.add('mwInserted');idsFor.set(b,o.id);
+       if(o.rank>1)b.append(el('small','mwRank','Lv. '+o.rank));
+       td.append(b)
+      }else if(o.type==='remove'){
+       const b=buttonsIn(td).find(b=>idsFor.get(b)===o.target);
+       if(!b){stale++;continue}
+       const box=b.closest('.mwProgression');
+       if(box&&b===buttonsIn(box).at(-1))box.remove();
+       else b.remove()
+      }
+     }
+    }
+    head.replaceChildren(head.firstChild,...cols.map(c=>c.th));
+    columns.replaceChildren(columns.firstChild,...cols.map(()=>el('col')));
+    matrixFloor=186+cols.length*324;
+    for(const body of table.tBodies)body.replaceChildren();
+    let last,th;
+    for(const row of model){
+     const {tr,heading,body,cells,caption}=row;
+     tr.replaceChildren();body.append(tr);
+     if(heading!==last){
+      th=heading.cloneNode(true);th.rowSpan=1;tr.append(th);last=heading
+     }else th.rowSpan++;
+     if(caption){const td=cells.get('tier1');td.colSpan=cols.length;tr.append(td);continue}
+     for(const c of cols)tr.append(cells.get(c.id));
+     // An arrow must never imply that two remaining forms are direct neighbours.
+     if(row.chain?.length&&ops.length){
+      const visible=box=>box&&tr.contains(box);
+      const data=[...tr.querySelectorAll('td')];
+      for(const td of data)td.classList.remove('mwThrough','mwDepart');
+      row.chain.forEach((box,i)=>{
+       if(!visible(box))return;
+       const prior=row.chain[i-1];
+       if(i&&!visible(prior)){
+        box.querySelector('.mwGo')?.remove();
+        box.querySelector('.mwPrice')?.remove();
+        return
+       }
+       if(!i)return;
+       const from=data.indexOf(prior.closest('td')),to=data.indexOf(box.closest('td'));
+       if(from<to){
+        data[from].classList.add('mwDepart');
+        for(let j=from+1;j<to;j++)if(!data[j].childElementCount)data[j].classList.add('mwThrough')
+       }
+      })
+     }
+     for(const c of cols){
+      const td=cells.get(c.id);
+      for(const b of buttonsIn(td)){
+       const k=b.dataset.key+'@'+(b.dataset.rank||1);
+       if(!locations.has(k))locations.set(k,[]);
+       locations.get(k).push([heading.textContent,c.th.textContent,td])
+      }
+     }
+    }
+    const legend=start.parentNode;
+    function popup(title,x,y){
+     const d=el('dialog','mwCellMenu');
+     d.append(el('strong','',title));
+     d.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape')d.close()};
+     d.onclose=()=>d.remove();d.onclick=e=>{if(e.target===d&&!inside(e))d.close()};
+     function inside(e){let r=d.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
+     document.body.append(d);
+     function show(){
+      const close=btn('Cancel',()=>d.close());d.append(close);d.showModal();
+      if(x!=null){d.style.margin='0';d.style.left=Math.max(0,Math.min(x,innerWidth-d.offsetWidth-6))+'px';d.style.top=Math.max(0,Math.min(y,innerHeight-d.offsetHeight-6))+'px'}
+      d.querySelector('input')?.focus()
+     }
+     return {d,show,action:(name,fn)=>d.append(btn(name,()=>{d.close();fn()}))}
+    }
+    function named(title,o){
+     const {d,show,action}=popup(title),input=el('input');input.placeholder='Label';input.maxLength=80;
+     d.append(input);
+     const apply=()=>addOp({...o,title:input.value.trim()||(o.type==='row'?'Row':'Column')});
+     action('Insert',apply);input.onkeydown=e=>{if(e.key==='Enter'){d.close();apply()}};show()
+    }
+    function confirmView(title,fn){
+     const {d,show,action}=popup(title);d.append(el('p','','Only the table and its export will change.'));action('Confirm',fn);show()
+    }
+    function pick(row,col){
+     const {d,show}=popup('Add object · '+col.th.textContent);
+     const input=el('input'),kind=el('select'),results=el('div','mwChoices'),note=el('p');
+     for(const [k,title] of [['unit','Units and buildings'],['upgrade','Research'],['ability','Abilities'],['item','Items']])kind.add(new Option(title,k));
+     if(row.tr.classList.contains('mwBenefits'))kind.value='upgrade';
+     input.placeholder='Name, suffix or ID';d.append(kind,input,note,results);
+     function filter(){
+      results.replaceChildren();note.textContent='';
+      const k=kind.value,q=norm(input.value.trim()),entries=lists.of?.(k)||lists.shown(k)||[];
+      const matches=entries.filter(a=>norm([a.name,a.suffix,a.id].join(' ')).includes(q)).sort((a,b)=>Number(norm(b.id)===q)-Number(norm(a.id)===q));
+      for(const a of matches.slice(0,80)){
+       const stages=k==='upgrade'?research.get(a.id)?.stages:null;
+       for(let rank=1;rank<=Math.max(1,stages?.length||0);rank++){
+        const s=stages?.[rank-1],raw=a.id,places=locations.get(k+':'+raw+'@'+rank)||[];
+        const same=places.some(p=>p[2]===row.cells.get(col.id));
+        const title=[s?.name||a.name,a.suffix,raw,stages?.length>1?'Lv. '+rank:''].filter(Boolean).join(' · ');
+        const b=btn('',()=>{
+         const go=()=>{d.close();addOp({type:'add',row:row.id,col:col.id,kind:k,raw,rank})};
+         if(places.length)confirmView('Already listed · '+places.map(p=>p.slice(0,2).join(' / ')).join(', '),go);else go()
+        });
+        b.append(picture(s?.icon?{...a,icon:s.icon,iconModes:null}:a),el('span','',title+(same?' · Already here':places.length?' · Already listed':'')));
+        b.disabled=same;results.append(b)
+       }
+      }
+      note.textContent=matches.length>80?'First 80 results · Refine your search':matches.length?'Visual change only':'No matches'
+     }
+     input.oninput=kind.onchange=filter;filter();show()
+    }
+    table.oncontextmenu=e=>{
+     const cell=e.target.closest('td,th');if(!cell)return;
+     e.preventDefault();e.stopPropagation();
+     const row=model.find(r=>r.tr===cell.parentNode);
+     const col=row?cols.find(c=>row.cells.get(c.id)===cell):cols.find(c=>c.th===cell);
+     const {show,action}=popup('Production · Local view',e.clientX,e.clientY);
+     if(row&&col&&!row.caption){
+      action('Add object…',()=>pick(row,col));
+      const hit=e.target.closest('.mwLink');
+      for(const b of hit?[hit]:buttonsIn(cell)){
+       const target=idsFor.get(b);
+       action('Remove · '+(b.querySelector('.mwName')?.textContent||b.textContent)+' · '+b.dataset.key.split(':')[1],()=>addOp({type:'remove',row:row.id,col:col.id,target}))
+      }
+     }
+     if(row){
+      for(const after of [false,true])action(after?'Insert row below':'Insert row above',()=>named('New row',{type:'row',row:row.id,after}));
+      action('Remove row',()=>confirmView('Remove this row from the table?',()=>addOp({type:'delRow',row:row.id})))
+     }else action('Add row',()=>named('New row',{type:'row'}));
+     if(col&&!row?.caption){
+      for(const after of [false,true])action(after?'Insert column to the right':'Insert column to the left',()=>named('New column',{type:'col',col:col.id,after}));
+      if(cols.length>1)action('Remove column',()=>confirmView('Remove column “'+col.th.textContent+'”?',()=>addOp({type:'delCol',col:col.id})))
+     }
+     if(ops.length){
+      action('Undo last table edit',()=>commit(ops.slice(0,-1)));
+      action('Reset table',()=>confirmView('Clear table edits and keep the group order?',()=>commit([])))
+     }
+     show()
+    };
+    if(ops.length){
+     const undo=btn('↶ Table'+(stale?' · '+stale+' skipped':''),()=>commit(ops.slice(0,-1)),'mwAuto');
+     undo.title='Undo last table edit · Right-click to reset the table';legend.append(undo);
+     table.dataset.edited='1'
+    }
+
+    function organize(){
+     const d=el('dialog','mwOrganize'),message=el('p','','Set the order for this map and tree. Transformations and research stay with their group.');
+     d.append(el('h3','','Arrange production'),message);
+     let families,rows;
+     function reset(order){
+      families=sorted(blocks,order?.blocks);
+      rows=new Map(blocks.map(b=>[b,sorted(units.get(b),order?.units?.[key(b)])]))
+     }
+     reset(saved);
+     const label=n=>[...n.querySelectorAll((n.tagName==='TBODY'?'.mwFamily ':'')+'[data-key^="unit:"] .mwName')].map(x=>x.textContent).join(' → ')||key(n);
+     function list(title,get,change){
+      const select=el('select'),line=el('div');
+      select.size=6;select.setAttribute('aria-label',title);
+      const fill=(at=0)=>{
+       select.replaceChildren(...get().map(n=>new Option(label(n),key(n))));
+       select.selectedIndex=get().length?at:-1;
+       select.disabled=!get().length;update()
+      };
+      function move(delta){
+       const i=select.selectedIndex,j=i+delta,a=get();
+       if(i<0||j<0||j>=a.length)return;
+       [a[i],a[j]]=[a[j],a[i]];fill(j);select.focus()
+      }
+      const up=btn('↑ Move up',()=>move(-1)),down=btn('↓ Move down',()=>move(1));
+      function update(){
+       up.disabled=select.selectedIndex<=0;down.disabled=select.selectedIndex<0||select.selectedIndex>=get().length-1
+      }
+      select.onchange=()=>{update();change?.()};
+      line.append(el('strong','',title),up,down);d.append(line,select);
+      return {select,fill}
+     }
+     const f=list('Buildings',()=>families,()=>u.fill()),u=list('Units and heroes',()=>rows.get(families[f.select.selectedIndex])||[]);
+     f.fill();u.fill();
+     const footer=el('div');
+     footer.append(btn('Default order',()=>{reset(null);f.fill();u.fill()}),btn('Cancel',()=>d.close()),btn('Apply',()=>{
+      if(!live()||!table.isConnected){d.close();return}
+      const original=a=>a.every((b,i)=>blocks[i]===b&&rows.get(b).every((r,j)=>r===units.get(b)[j]));
+      const next=original(families)?null:{blocks:families.map(key),units:Object.fromEntries(families.map(b=>[key(b),rows.get(b).map(key)]))};
+      try{if(next)localStorage.setItem(orderKey,JSON.stringify(next));else localStorage.removeItem(orderKey)}
+      catch{message.textContent='Unable to save this order. Check local storage.';return}
+      saved=next;d.close();if(ops.length)refreshGrid();else{arrange(next);scale();start.click()}
+     }));
+     d.append(footer);d.onclose=()=>d.remove();d.onkeydown=e=>e.stopPropagation();document.body.append(d);d.showModal()
+    }
+    if(blocks.length)start.parentNode.append(btn('Arrange',organize,'mwAuto'));
     refreshCosts();
     if(!lines.length)board.append(el('p','','No production buildings detected.'));
    }

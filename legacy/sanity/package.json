@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "mdx-m3-viewer": "^5.12.0"
+  }
+}

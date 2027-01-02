@@ -27,7 +27,16 @@ In Upgrades, **Editor suffix** uses the custom suffix first, then user and race 
 
 Drag a building by its large icon or title to another row. Connections follow it. Hold the pointer near an edge to scroll. Press Escape to cancel. Drop a unit with no producer on a building to add a visual link. Drag it back to the bottom to remove the link. **Reflow** recalculates positions while preserving hidden arrows, associations and exclusions. **Auto layout** resets the custom layout.
 
-### Tech Tree v32
+### New in preview 37.1
+
+- **Files → Check All Imports** checks every imported MDX and MDL, including models hidden by filters. Pause and resume, sort by severity, open a path for details or copy the text report.
+- **Objects → Model → Sanity Checker** checks the current model or a local file. Repeated diagnostics are grouped on screen. The text report preserves all occurrences.
+- **Objects** now searches requirement equivalents such as TWN4, TALT and HERO. Adding a code leaves existing requirements intact. Verify custom tiers against the map constants. The model preview prefers matching Stand variations for alternate and upgraded forms.
+- **Tech Tree → Production** has larger icons and labels. Choose Arrange to reorder groups and units. Right-click a cell to edit rows, columns or displayed objects. Changes affect the local layout and PNG export only. Right-click to undo or reset.
+
+Model checks run offline using mdx-m3-viewer 5.12.0 by Chananya Freiman (MIT). Each file has a 32 MiB limit and a 30-second timeout. Check failed files separately. External texture files are outside the scan. Verify findings in game before changing models.
+
+### Tech Tree
 
 **Production** shows each building family and its units across tiers. Read each row from left to right to see the first available form, its costs and the research that changes it. Shared research appears alongside its beneficiaries with level-specific names and icons where available. An asterisk marks an estimated tier when the research location is unknown. Use **Fit**, **Start** or Ctrl + mouse wheel, and Ctrl + drag to pan. **Export PNG** captures the full view.
 
@@ -105,3 +114,5 @@ dotnet run --project tests/Smoke.csproj -p:CoreRoot=C:\Build\core -- C:\Build\co
 ```
 
 Original code © 2026 mdlsvensson. See [MIT license](LICENSE). Keep the upstream and third-party notices when distributing builds.
+
+The checker bundle is included. To rebuild it from legacy/sanity, run `npm ci --ignore-scripts`, then `sh bundle.sh` and `node test.cjs`. See [the checker license](sanity/LICENSE-mdx-m3-viewer.txt).

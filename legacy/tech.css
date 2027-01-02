@@ -245,3 +245,33 @@
 .mwMatrix .mwBenefits .mwLink{max-width:100%}
 .mwMatrix .mwBenefits .mwLink .mwName{min-width:0}
 .mwMatrix .mwAudience{padding:5px 9px}
+
+.mwMatrix .mwLink .mwPic{width:30px;height:30px;flex:none}
+.mwMatrix .mwBenefits .mwLink .mwPic{width:27px;height:27px}
+.mwMatrix .mwProgression>.mwLink[data-key^="unit:"],.mwMatrix .mwDestination .mwLink,.mwMatrix .mwBenefits .mwLink,.mwMatrix .mwLink .mwName{font-size:16px}
+.mwMatrix .mwBenefits .mwLink{padding:1px 2px}
+.mwMatrix .mwBenefits:not(.mwResearchHeading)>*{padding-block:2px}
+.mwMatrix .mwClients,.mwMatrix .mwUnitBand th{font-size:15px}
+.mwMatrix .mwPrice,.mwMatrix .mwRank{font-size:14px}
+.mwOrganize{margin:auto;padding:20px;width:min(670px,94vw);max-height:92vh;overflow:auto;background:#131e29;color:#e3edf6;border:1px solid #597c91;border-radius:8px;font:16px/1.35 'Segoe UI',sans-serif}
+.mwOrganize::backdrop{background:#050a10aa}
+.mwOrganize h3{color:#ffdc93;font-size:21px;font-weight:bold}
+.mwOrganize div{display:flex;align-items:center;gap:8px;margin:12px 0 6px}
+.mwOrganize strong,.mwOrganize div:last-child button:first-child{margin-right:auto}
+.mwOrganize button,.mwOrganize select{background:#203342;color:#e9f8ff;border:1px solid #638798;padding:4px 10px;border-radius:4px}
+.mwOrganize select{width:100%;padding:0}
+.mwOrganize option{padding:3px 8px}
+.mwOrganize button:disabled{opacity:.45}
+.mwOrganize button:enabled:hover,.mwOrganize div:last-child button:last-child{background:#225971}
+.mwCellMenu{margin:auto;box-sizing:border-box;width:min(410px,95vw);max-height:92vh;overflow:auto;background:#111e29;border:1px solid #5b889b;color:#e3edf6;border-radius:7px;padding:8px;box-shadow:0 12px 48px #0009;font:16px/1.35 'Segoe UI',sans-serif}
+.mwCellMenu::backdrop{background:#050a1033}
+.mwCellMenu strong,.mwCellMenu p{display:block;color:#ffdd96;padding:5px 9px;overflow-wrap:anywhere}
+.mwCellMenu p{color:#c6dce5}
+.mwCellMenu button,.mwCellMenu input,.mwCellMenu select{display:flex;align-items:center;gap:8px;width:100%;padding:6px 9px;text-align:left;overflow-wrap:anywhere;border-radius:4px}
+.mwCellMenu input,.mwCellMenu select{background:#1c3143;margin:4px 0;color:white;border:1px solid #597c91}
+.mwCellMenu button:enabled:hover,.mwCellMenu button:focus-visible{background:#245568}
+.mwCellMenu button:disabled{opacity:.52}
+.mwCellMenu>button:last-child{border-top:1px solid #405265;color:#9ebccd}
+.mwChoices{overflow:auto;max-height:48vh}
+.mwMatrix .mwCustom th,.mwMatrix th.mwCustom{color:#a6e5cb;height:38px}
+.mwMatrix .mwInserted{border-left:2px solid #87dcbc;margin:2px 3px}

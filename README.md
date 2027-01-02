@@ -8,13 +8,22 @@ The English edition lives in `legacy/` and builds against the original 0.4.2 rel
 
 | Feature | How to use it |
 | --- | --- |
-| Tech Tree v32 | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
+| Tech Tree | Merge branches, follow unit transformations, drag buildings between tiers and save your layout locally. |
 | Objects | Group upgrades by suffix and abilities by faction, with separate Heroes and Units folders. |
 | F7 | Choose lobby artwork and keep a separate playable copy updated when you save a JASS map. |
 | F8 | Review recent editor warnings. |
 | F9 | Adjust readability and hold Alt to magnify text. |
 
-### What's new in Tech Tree v32
+### New in preview 37.1
+
+- **Files → Check All Imports** checks every imported MDX and MDL, including models hidden by filters. Pause and resume, sort by severity, open a path for details or copy the text report.
+- **Objects → Model → Sanity Checker** checks the current model or a local file. Repeated diagnostics are grouped on screen. The text report preserves all occurrences.
+- **Objects** now searches requirement equivalents such as TWN4, TALT and HERO. Adding a code leaves existing requirements intact. Verify custom tiers against the map constants. The model preview prefers matching Stand variations for alternate and upgraded forms.
+- **Tech Tree → Production** has larger icons and labels. Choose Arrange to reorder groups and units. Right-click a cell to edit rows, columns or displayed objects. Changes affect the local layout and PNG export only. Right-click to undo or reset.
+
+Model checks run offline using mdx-m3-viewer 5.12.0 by Chananya Freiman (MIT). Each file has a 32 MiB limit and a 30-second timeout. Check failed files separately. External texture files are outside the scan. Verify findings in game before changing models.
+
+### Tech Tree
 
 **Production** shows each building family and its units across tiers. Read each row from left to right to see the first available form, its costs and the research that changes it. Shared research appears alongside its beneficiaries with level-specific names and icons where available. An asterisk marks an estimated tier when the research location is unknown. Use **Fit**, **Start** or Ctrl + mouse wheel, and Ctrl + drag to pan. **Export PNG** captures the full view.
 
