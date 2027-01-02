@@ -14,7 +14,11 @@ The English edition lives in `legacy/` and builds against the original 0.4.2 rel
 | F8 | Review recent editor warnings. |
 | F9 | Adjust readability and hold Alt to magnify text. |
 
-### New in preview 37.1
+### New in preview 37.2
+
+- **Objects → Abilities → ?** opens Ability Tips. Selected fields have specific advice. To read community notes in the editor, download [Warcraft 3 Editor Ability Insight](https://docs.google.com/document/d/1z17FTnhyfVL87tJgLmwWks3Low6TuQ0tjfKHXBELWpo/edit?tab=t.0#heading=h.i8q9io5v0ghy) as plain text and select the TXT file in the dialog. Matching uses ability IDs, including the base ability of a copy. The guide stays local for the session and is not bundled. Credit to Fredrik “ScrewTheTrees” Grimmenhag, Flame of Change and contributors.
+
+### Also included from preview 37.1
 
 - **Files → Check All Imports** checks every imported MDX and MDL, including models hidden by filters. Pause and resume, sort by severity, open a path for details or copy the text report.
 - **Objects → Model → Sanity Checker** checks the current model or a local file. Repeated diagnostics are grouped on screen. The text report preserves all occurrences.

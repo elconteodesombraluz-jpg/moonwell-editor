@@ -1,0 +1,9 @@
+button.mwTipBtn{margin-left:7px;border:1px solid #639fae;border-radius:50%;background:#163646;color:#adf1ff;line-height:1.2;width:1.4em;height:1.4em;cursor:pointer;flex:none}
+dialog.mwTips{margin:auto;padding:22px;width:min(680px,90vw);max-height:82vh;overflow:auto;background:#111d29;color:#eef6ff;border:1px solid #537188;border-radius:8px;line-height:1.5;color-scheme:dark;user-select:text}
+.mwTips::backdrop{background:#0009}
+.mwTips button{float:right;background:#233b4b;padding:4px 10px;border-radius:4px;color:white}
+.mwTips h2,.mwTips h3{color:#ffe0a2;font-weight:bold;margin:0 0 10px}
+.mwTips a{color:#8de3fa;text-decoration:underline}
+.mwTips small{display:block;color:#bfd0de;margin:9px 0}
+.mwTips p{margin:6px 0 12px;padding:7px 10px;background:#192b39;overflow-wrap:anywhere}
+.mwTips p:nth-of-type(even){color:#c6e8ed;background:#142530}
